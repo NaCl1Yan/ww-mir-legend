@@ -498,7 +498,7 @@
         { name: '半兽喽啰', hp: 95,  atk: 15, def: 4, exp: 22, gold: 14, speed: 68, radius: 16, color: '#65a30d', shape: 'orc' },
         { name: '幼年雪人', hp: 120, atk: 18, def: 5, exp: 26, gold: 17, speed: 62, radius: 18, color: '#94a3b8', shape: 'golem' },
       ],
-      eliteTpl: { name: '半兽狂战士', hp: 1350, atk: 44, def: 14, exp: 210, gold: 160, ore: 4, speed: 78, radius: 26 },
+      eliteTpl: { name: '半兽狂战士', hp: 780, atk: 28, def: 10, exp: 185, gold: 140, ore: 4, speed: 74, radius: 26 },
       boss: {
         name: '半兽统领', title: '荒野领主', lv: 10,
         hp: 5800, atk: 78, def: 26, exp: 780, gold: 720, ore: 18,

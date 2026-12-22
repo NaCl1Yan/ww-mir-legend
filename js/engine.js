@@ -1046,7 +1046,7 @@
         skillCfg: { name: b.skillName, cd: b.skillCd, radius: b.skillRadius, mult: b.skillMult },
         casting: null,
         stunTimer: 0, freezeTimer: 0, bleedTimer: 0, bleedDps: 0, vulnTimer: 0, shockTimer: 0,
-        hitFlash: 0, tier: map.tier,
+        hitFlash: 0, wanderTimer: rand(1.5, 3.5), wanderAngle: rand(0, Math.PI * 2), tier: map.tier,
       });
       SFX.playBossAlert();
       const pityPct = Math.min(100, Math.round((0.15 + this.player.bossPity * 0.14) * 100));
@@ -1969,32 +1969,42 @@
 
       if (this.auto.enabled && !map.safe && p.hp / this.stats.maxHp <= this.auto.autoPotionHp) this.usePotion(false);
 
-      // 移动与受控判断（冰冻/禁锢）
+      // 移动与受控判断（冰冻禁止操作；禁锢仅定身但允许照常普攻与放技能/解控！）
       const canMove = p.freezeTimer <= 0 && p.rootTimer <= 0;
       let moveX = input ? input.moveX : 0, moveY = input ? input.moveY : 0;
       const manualMoving = Math.abs(moveX) > 0.01 || Math.abs(moveY) > 0.01;
 
-      if (!canMove) {
+      if (p.freezeTimer > 0) {
         p.vx = 0; p.vy = 0;
-      } else if (manualMoving) {
+        // 即使被冰冻，若装备了【霸王聚怪吼·铁壁圣盾】自动解控！
+        if (this.auto.enabled && !map.safe && this.hotbar.includes('def_shout') && this.getSkillBranch('def_shout') === 'B' && (p.skillCds.def_shout || 0) <= 0) {
+          this.castSkill('def_shout');
+        }
+      } else if (manualMoving && canMove) {
         p.moveTarget = null;
         const len = Math.hypot(moveX, moveY);
         p.vx = (moveX / len) * this.stats.moveSpeed;
         p.vy = (moveY / len) * this.stats.moveSpeed;
         p.facing = Math.atan2(moveY, moveX);
         p.walkPhase += dt * 11;
-      } else if (p.moveTarget) {
-        const dx = p.moveTarget.x - p.x, dy = p.moveTarget.y - p.y, d = Math.hypot(dx, dy);
-        if (d < 10) { p.moveTarget = null; p.vx = 0; p.vy = 0; }
+      } else if (p.moveTarget && canMove) {
+        const tx = clamp(p.moveTarget.x, 44, map.width - 44);
+        const ty = clamp(p.moveTarget.y, 44, map.height - 44);
+        p.moveTarget.timer = (p.moveTarget.timer || 0) + dt;
+        const dx = tx - p.x, dy = ty - p.y, d = Math.hypot(dx, dy);
+        if (d < 14 || p.moveTarget.timer > 3.2) { p.moveTarget = null; p.vx = 0; p.vy = 0; }
         else { p.vx = (dx / d) * this.stats.moveSpeed; p.vy = (dy / d) * this.stats.moveSpeed; p.facing = Math.atan2(dy, dx); p.walkPhase += dt * 11; }
       } else if (this.auto.enabled && !map.safe) {
-        this.updateAutoAI(dt, map);
+        this.updateAutoAI(dt, map, canMove);
       } else {
         p.vx = 0; p.vy = 0;
       }
 
-      p.x = clamp(p.x + p.vx * dt, 36, map.width - 36);
-      p.y = clamp(p.y + p.vy * dt, 36, map.height - 36);
+      if (!canMove) { p.vx = 0; p.vy = 0; }
+      if (Number.isFinite(p.vx) && Number.isFinite(p.vy)) {
+        p.x = clamp(p.x + p.vx * dt, 36, map.width - 36);
+        p.y = clamp(p.y + p.vy * dt, 36, map.height - 36);
+      }
 
       // 手动模式下近身自动用已装配的基础技挥砍
       if (!this.auto.enabled && !map.safe && p.atkCd <= 0 && p.freezeTimer <= 0) {
@@ -2049,12 +2059,12 @@
       });
     }
 
-    // 智能暗黑4内挂 AI（识别玩家自由装配的 5 个技能 + 躲避精英词缀与 Boss 红圈）
-    updateAutoAI(dt, map) {
+    // 智能暗黑4内挂 AI（修复防卡死、防贴墙、防低级自杀冲高级Boss、定身仍可反击）
+    updateAutoAI(dt, map, canMove = true) {
       const p = this.player;
 
-      // 1. 优先躲避 Boss 红圈与精英熔火/冰冻/雷暴危险预警圈！
-      if (this.auto.dodgeBossSkill) {
+      // 1. 优先躲避 Boss 红圈与精英熔火/冰冻/雷暴危险预警圈（贴墙时自动向地图中心绕行）
+      if (canMove && this.auto.dodgeBossSkill) {
         let danger = null;
         const castingBoss = this.mobs.find(m => m.isBoss && m.casting);
         if (castingBoss && dist(p.x, p.y, castingBoss.casting.x, castingBoss.casting.y) < castingBoss.casting.radius + 18) {
@@ -2066,7 +2076,9 @@
           }
         }
         if (danger) {
-          const away = Math.atan2(p.y - danger.y, p.x - danger.x);
+          let away = Math.atan2(p.y - danger.y, p.x - danger.x);
+          const nearWall = p.x < 90 || p.x > map.width - 90 || p.y < 90 || p.y > map.height - 90;
+          if (nearWall) away = Math.atan2(map.height * 0.5 - p.y, map.width * 0.5 - p.x);
           if (p.dashCd <= 0 && danger.timer < 0.55) { this.dash(away); return; }
           p.vx = Math.cos(away) * this.stats.moveSpeed;
           p.vy = Math.sin(away) * this.stats.moveSpeed;
@@ -2077,11 +2089,12 @@
       }
 
       // 2. 捡高阶掉落光柱
-      if (this.auto.autoPickup && this.drops.length > 0) {
+      if (canMove && this.auto.autoPickup && this.drops.length > 0) {
         let bestDrop = null, bestScore = Infinity;
         for (const dr of this.drops) {
           if (dr.type !== 'item' && dr.type !== 'ore') continue;
           const d = dist(p.x, p.y, dr.x, dr.y);
+          if (!Number.isFinite(d)) continue;
           const pri = dr.type === 'item' && dr.data.item.rarity >= 3 ? 0.25 : 1.0;
           if (d < 340 && d * pri < bestScore) { bestScore = d * pri; bestDrop = dr; }
         }
@@ -2092,49 +2105,72 @@
         }
       }
 
-      // 3. 寻敌（Boss -> 最近精英 -> 最近怪群）
-      let target = this.auto.autoChaseBoss ? (this.mobs.find(m => m.isBoss) || null) : null;
-      if (!target) target = this.getMobById(p.targetId) || this.findNearestMob(p.x, p.y, 9999);
-      if (!target) { p.vx = 0; p.vy = 0; return; }
+      // 3. 寻敌：优先可安全击杀的同级 Boss（不自动冲向越级压制 Boss 送死） -> 保持贴身敌 -> 最近怪群
+      let target = null;
+      if (this.auto.autoChaseBoss) {
+        const boss = this.mobs.find(m => m.isBoss && Number.isFinite(m.x) && Number.isFinite(m.y));
+        if (boss && !this.getLevelPenalty(boss.lv).suppressed) {
+          target = boss;
+        }
+      }
+      if (!target) {
+        const curTgt = this.getMobById(p.targetId);
+        if (curTgt && Number.isFinite(curTgt.x) && Number.isFinite(curTgt.y)) {
+          // 如果当前目标不在身边且脚边有更近的怪，优先打脚边怪防被围殴
+          const nearMob = this.findNearestMob(p.x, p.y, 140);
+          target = (nearMob && dist(p.x, p.y, curTgt.x, curTgt.y) > 190) ? nearMob : curTgt;
+        } else {
+          target = this.findNearestMob(p.x, p.y, 9999);
+        }
+      }
+      if (!target || !Number.isFinite(target.x) || !Number.isFinite(target.y)) { p.vx = 0; p.vy = 0; return; }
       p.targetId = target.id;
 
       const d = dist(p.x, p.y, target.x, target.y);
       const ang = Math.atan2(target.y - p.y, target.x - p.x);
       p.facing = ang;
 
-      // 4. 智能遍历玩家装配的 5 格技能栏：大招/召唤/战吼/聚怪 -> 能量够甩核心技 -> 能量不足用基础技攒能！
+      // 4. 智能遍历玩家装配的 5 格技能栏
       if (this.auto.useSkills && p.freezeTimer <= 0) {
         const equippedSkills = this.hotbar.map(id => id && D.ACTIVE_SKILL_MAP[id]).filter(Boolean);
-        // 4a. 冷却技（防御/召唤/终极）
         for (const sk of equippedSkills) {
           if (sk.cluster === 'basic' || sk.cluster === 'core') continue;
           if ((p.skillCds[sk.id] || 0) > 0) continue;
-          if (sk.id === 'def_blink' && d > 130 && d <= sk.range + 40) { this.castSkill(sk.id, ang); return; }
+          if (sk.id === 'def_blink' && canMove && d > 130 && d <= sk.range + 40) { this.castSkill(sk.id, ang); return; }
           if (sk.id !== 'def_blink' && d <= sk.range + target.radius + 30) { this.castSkill(sk.id, ang); }
         }
-        // 4b. 核心技（只要有能量就无 CD 连发！）
         for (const sk of equippedSkills) {
           if (sk.cluster !== 'core') continue;
           if ((p.skillCds[sk.id] || 0) > 0) continue;
           const need = this.isPlayerInFieldBuff() ? Math.round(-sk.energyDelta * 0.6) : -sk.energyDelta;
           const free = p.overdriveTimer > 0 && this.getSkillBranch('ult_overdrive') === 'A';
           if ((free || p.energy >= need) && d <= sk.range + target.radius) {
+            p.vx = 0; p.vy = 0;
             this.castSkill(sk.id, ang);
             return;
           }
         }
       }
 
-      // 5. 移动逼近并用基础技产能量
-      const basicSk = this.hotbar.map(id => id && D.ACTIVE_SKILL_MAP[id]).find(s => s && s.cluster === 'basic') || D.ACTIVE_SKILL_MAP.basic_slash;
+      // 5. 移动逼近并用已解锁的基础技产能量（兜底查找任意已解锁基础技）
+      let basicSk = this.hotbar.map(id => id && D.ACTIVE_SKILL_MAP[id]).find(s => s && s.cluster === 'basic' && this.getSkillRank(s.id) > 0);
+      if (!basicSk) basicSk = D.ACTIVE_SKILLS.find(s => s.cluster === 'basic' && this.getSkillRank(s.id) > 0) || D.ACTIVE_SKILL_MAP.basic_slash;
       const atkRange = Math.max(58, basicSk.range - 12) + target.radius;
-      if (d > atkRange) {
+
+      if (d > atkRange && canMove) {
         p.vx = Math.cos(ang) * this.stats.moveSpeed;
         p.vy = Math.sin(ang) * this.stats.moveSpeed;
         p.walkPhase += dt * 11;
       } else {
         p.vx = 0; p.vy = 0;
-        if (p.atkCd <= 0 && p.freezeTimer <= 0) this.castSkill(basicSk.id, ang);
+        if (d <= atkRange + 28 && p.atkCd <= 0 && p.freezeTimer <= 0) {
+          if (this.getSkillRank(basicSk.id) > 0) this.castSkill(basicSk.id, ang);
+          else {
+            p.atkCd = 0.52;
+            this.dealDamageToMob(target, 0.85, 1.0, 1.0);
+            this.gainEnergy(14);
+          }
+        }
       }
     }
 
@@ -2375,6 +2411,7 @@
             }
           }
         } else {
+          if (!Number.isFinite(m.wanderAngle)) m.wanderAngle = rand(0, 6.28);
           m.wanderTimer = (m.wanderTimer || 2) - dt;
           if (m.wanderTimer <= 0) { m.wanderTimer = rand(1.5, 4.0); m.wanderAngle = rand(0, 6.28); }
           m.x = clamp(m.x + Math.cos(m.wanderAngle) * m.speed * 0.22 * dt, 50, map.width - 50);

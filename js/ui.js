@@ -37,6 +37,8 @@
       this.backdropEl = document.getElementById('modalBackdrop');
       this.modalTitleEl = document.getElementById('modalTitle');
       this.modalBodyEl = document.getElementById('modalBody');
+      this.sheetBackdropEl = document.getElementById('itemSheetBackdrop');
+      this.sheetCardEl = document.getElementById('itemSheetCard');
 
       this.buildSkillBar();
       this.bindStaticEvents();
@@ -134,15 +136,32 @@
       document.getElementById('btnNavMaps').addEventListener('click', () => this.openModal('maps'));
       document.getElementById('btnQuickMaps').addEventListener('click', () => this.openModal('maps'));
       document.getElementById('btnNavAuto').addEventListener('click', () => this.openModal('auto'));
-      document.getElementById('btnOpenWardrobe').addEventListener('click', () => this.openModal('wardrobe'));
-      document.getElementById('btnBackCity').addEventListener('click', () => this.engine.enterMap('biqi_city'));
+      document.getElementById('btnOpenWardrobe').addEventListener('click', () => { this.closeMobileMenu(); this.openModal('wardrobe'); });
+      document.getElementById('btnBackCity').addEventListener('click', () => { this.closeMobileMenu(); this.engine.enterMap('biqi_city'); });
+      document.getElementById('btnReturnBattle').addEventListener('click', () => {
+        const dst = this.engine.lastCombatMapId || 'biqi_wild';
+        this.engine.enterMap(dst);
+      });
+
+      const menuBtn = document.getElementById('btnToggleMenu');
+      const menuEl = document.getElementById('topActionsMenu');
+      if (menuBtn && menuEl) {
+        menuBtn.addEventListener('click', ev => { ev.stopPropagation(); menuEl.classList.toggle('open'); });
+        document.addEventListener('click', () => menuEl.classList.remove('open'));
+      }
 
       document.getElementById('btnMute').addEventListener('click', () => {
         SFX.setMuted(!SFX.muted);
         this.updateMuteBtn();
         this.engine.saveGame(true);
       });
-      document.getElementById('btnSaveNow').addEventListener('click', () => this.engine.saveGame(false));
+      document.getElementById('btnSaveNow').addEventListener('click', () => { this.closeMobileMenu(); this.engine.saveGame(false); });
+
+      if (this.sheetBackdropEl) {
+        this.sheetBackdropEl.addEventListener('click', e => {
+          if (e.target === this.sheetBackdropEl) this.closeItemSheet();
+        });
+      }
 
       document.getElementById('btnTrackBoss').addEventListener('click', () => {
         const boss = this.engine.mobs.find(m => m.isBoss);
@@ -163,6 +182,105 @@
 
     updateMuteBtn() {
       document.getElementById('btnMute').textContent = SFX.muted ? '🔇 已静音' : '🔊 音效开';
+    }
+
+    closeMobileMenu() {
+      const m = document.getElementById('topActionsMenu');
+      if (m) m.classList.remove('open');
+    }
+
+    isTouchUI() {
+      return window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 960;
+    }
+
+    closeItemSheet() {
+      if (this.sheetBackdropEl) this.sheetBackdropEl.classList.remove('open');
+    }
+
+    openItemSheet(item, isBagItem) {
+      if (!item || !this.sheetBackdropEl || !this.sheetCardEl) return;
+      const e = this.engine;
+      const rar = D.RARITIES[item.rarity] || D.RARITIES[0];
+      const cur = isBagItem ? e.equipped[item.slot] : null;
+      const scoreDiff = cur ? item.score - cur.score : item.score;
+
+      let aspectHtml = '';
+      if (item.aspect && D.ASPECT_MAP[item.aspect.id]) {
+        const cfg = D.ASPECT_MAP[item.aspect.id];
+        aspectHtml = `<div class="tt-aspect"><div style="font-weight:700;color:#fbbf24;margin-bottom:2px;">♛ ${cfg.name} ${item.aspect.imprinted ? '(已刻印)' : ''} <span style="color:#cbd5e1;font-weight:400;">[${cfg.min}~${cfg.max}${cfg.unit}]</span></div><div>${cfg.desc(item.aspect.val)}</div></div>`;
+      }
+      let specialHtml = '';
+      if (item.specialEffect && D.SPECIAL_EFFECTS[item.specialEffect]) {
+        const sp = D.SPECIAL_EFFECTS[item.specialEffect];
+        specialHtml = `<div class="tt-special" style="border-left-color:${sp.color}"><b style="color:${sp.color}">◈ 传奇特技 · ${sp.name}</b><br/>${sp.desc}</div>`;
+      }
+      let setHtml = '';
+      if (item.setId && D.SETS[item.setId]) {
+        const s = D.SETS[item.setId];
+        setHtml = `<div class="tt-set"><div style="color:${s.color};font-weight:700;">★ ${s.name}</div><div>[2件] ${s.bonuses[2].desc}</div><div>[4件] ${s.bonuses[4].desc}</div><div>[6件] ${s.bonuses[6].desc}</div></div>`;
+      }
+
+      const diffHtml = isBagItem
+        ? (scoreDiff >= 0 ? `<span class="tt-diff-up">▲ 对比当前装备 +${scoreDiff} 评分</span>` : `<span class="tt-diff-dn">▼ 对比当前装备 ${scoreDiff} 评分</span>`)
+        : `<span style="color:#fbbf24">当前穿戴 · 部位无损强化 +${e.slotEnhance[item.slot].lv}</span>`;
+
+      const actionsHtml = isBagItem ? `
+        <div class="sheet-actions">
+          <button class="ww-btn active" id="shEquipBtn" style="justify-content:center;">⚔ 穿戴装备</button>
+          <button class="ww-btn gold" id="shLockBtn" style="justify-content:center;">${item.locked ? '🔓 解锁装备' : '🔒 锁定防回收'}</button>
+          ${item.rarity === 6
+            ? `<button class="ww-btn danger" id="shExtractBtn" style="grid-column:1/-1;justify-content:center;">♛ 分解暗金并收录威能进法典</button>`
+            : `<button class="ww-btn danger" id="shSalvageBtn" style="justify-content:center;">♻ 回收换金币/矿</button><button class="ww-btn" id="shCloseBtn" style="justify-content:center;">关闭</button>`
+          }
+          ${item.rarity === 6 ? `<button class="ww-btn" id="shCloseBtn" style="grid-column:1/-1;justify-content:center;">关闭</button>` : ''}
+        </div>
+      ` : `
+        <div class="sheet-actions">
+          <button class="ww-btn gold" id="shGoEnhanceBtn" style="justify-content:center;">⚒ 前往部位强化</button>
+          <button class="ww-btn" id="shCloseBtn" style="justify-content:center;">关闭</button>
+        </div>
+      `;
+
+      this.sheetCardEl.style.borderColor = rar.color;
+      this.sheetCardEl.innerHTML = `
+        <div class="tt-head">
+          <span class="tt-name" style="color:${item.rarity === 6 ? '#fde68a' : rar.color}">${item.rarity === 6 ? '♛ ' : ''}${item.name}</span>
+          <span style="font-size:12px;color:${rar.color}">${rar.name} · T${item.tier}</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;color:#94a3b8;margin-bottom:6px;">
+          <span>部位：${D.SLOT_MAP[item.slot].name}</span>
+          <span style="color:${item.reqLv > e.player.lv ? '#f87171' : '#cbd5e1'}">穿戴需求 Lv.${item.reqLv}</span>
+        </div>
+        <div style="margin-bottom:7px;font-size:12px;">${diffHtml}</div>
+        <div style="font-size:12px;line-height:1.6;">
+          ${item.atk ? `<div>基础攻击：<b style="color:#fff">+${item.atk}</b></div>` : ''}
+          ${item.def ? `<div>基础防御：<b style="color:#fff">+${item.def}</b></div>` : ''}
+          ${item.hp  ? `<div>基础生命：<b style="color:#fff">+${item.hp}</b></div>` : ''}
+        </div>
+        ${item.affixes && item.affixes.length > 0 ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);font-size:12px;">${item.affixes.map(af => `<div class="tt-affix">✦ ${fmtAffix(af)}</div>`).join('')}</div>` : ''}
+        ${aspectHtml}${specialHtml}${setHtml}
+        ${actionsHtml}
+      `;
+      this.sheetBackdropEl.classList.add('open');
+
+      const closeBtn = document.getElementById('shCloseBtn');
+      if (closeBtn) closeBtn.addEventListener('click', () => this.closeItemSheet());
+      const eqBtn = document.getElementById('shEquipBtn');
+      if (eqBtn) eqBtn.addEventListener('click', () => { e.equipItem(item.id); this.closeItemSheet(); });
+      const lkBtn = document.getElementById('shLockBtn');
+      if (lkBtn) lkBtn.addEventListener('click', () => { e.toggleLockItem(item.id); this.openItemSheet(item, true); });
+      const svBtn = document.getElementById('shSalvageBtn');
+      if (svBtn) svBtn.addEventListener('click', () => {
+        if (item.locked) { e.addLog('已锁定，请先点解锁再回收！', '#fbbf24'); return; }
+        const v = e.salvageValue(item);
+        const idx = e.bag.findIndex(x => x.id === item.id);
+        if (idx !== -1) { e.bag.splice(idx, 1); e.player.gold += v.gold; e.player.ore += v.ore; SFX.playPickup(); e.emit('inventoryChanged'); }
+        this.closeItemSheet();
+      });
+      const exBtn = document.getElementById('shExtractBtn');
+      if (exBtn) exBtn.addEventListener('click', () => { e.extractUniqueItem(item.id); this.closeItemSheet(); });
+      const goEnh = document.getElementById('shGoEnhanceBtn');
+      if (goEnh) goEnh.addEventListener('click', () => { this.closeItemSheet(); this.selectedEnhanceSlot = item.slot; this.openModal('enhance'); });
     }
 
     toggleAuto() {
@@ -196,9 +314,11 @@
 
       const pen = e.getCurrentMapPenalty();
       document.getElementById('hudMapName').textContent = map.name;
+      const retBtn = document.getElementById('btnReturnBattle');
+      if (retBtn) retBtn.style.display = map.safe ? 'inline-flex' : 'none';
       const subEl = document.getElementById('hudMapSub');
       if (pen.suppressed) {
-        subEl.innerHTML = `<span style="color:#f43f5e;font-weight:700;">☠ 越级压制：输出 -${pen.reductionPct}% · 受击增伤</span>`;
+        subEl.innerHTML = `<span style="color:#f43f5e;font-weight:700;">☠ 越级 -${pen.reductionPct}%</span>`;
       } else {
         subEl.textContent = map.sub;
       }
@@ -328,7 +448,7 @@
             • <b>三层怪群与等级压制</b>：海量成群气氛组割草连杀 + 带熔火/冰冻/雷暴/护盾/禁锢词缀的暗黑4精英怪 + 越级压制。<br/>
             • <b>稀有 Boss 专属暗金</b>：暗金不再廉价满包，100% 仅由红名大 Boss 稀有掉落（附带保底），全部 12 条威能重做为纯机制神技！
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(230px, 1fr));gap:12px;">
             <div style="padding:14px;background:rgba(94,234,212,0.08);border:1.5px solid var(--teal);clip-path:var(--cut-sm);">
               <div style="font-size:14px;font-weight:700;color:var(--teal);margin-bottom:6px;">✦ 开启全新 v3.0 暗黑赛季（推荐）</div>
               <div style="font-size:11px;color:#cbd5e1;margin-bottom:12px;">从 Lv.1 完整体验暗黑4逐级解锁技能、成群气氛组割草、挑战词缀精英与首爆稀有暗金的扎实成长曲线！（旧档自动保留备份）</div>
@@ -618,20 +738,27 @@
 
       this.modalBodyEl.querySelectorAll('.slot-card').forEach(el => {
         const key = el.dataset.eqslot;
-        el.addEventListener('mouseenter', ev => { if (e.equipped[key]) this.showTooltip(e.equipped[key], ev, false); });
-        el.addEventListener('mousemove', ev => this.moveTooltip(ev));
+        el.addEventListener('mouseenter', ev => { if (!this.isTouchUI() && e.equipped[key]) this.showTooltip(e.equipped[key], ev, false); });
+        el.addEventListener('mousemove', ev => { if (!this.isTouchUI()) this.moveTooltip(ev); });
         el.addEventListener('mouseleave', () => this.hideTooltip());
-        el.addEventListener('click', () => { this.selectedEnhanceSlot = key; this.openModal('enhance'); });
+        el.addEventListener('click', () => {
+          if (this.isTouchUI() && e.equipped[key]) this.openItemSheet(e.equipped[key], false);
+          else { this.selectedEnhanceSlot = key; this.openModal('enhance'); }
+        });
       });
 
       this.modalBodyEl.querySelectorAll('.item-cell').forEach(el => {
         const id = el.dataset.bagid;
         const item = e.bag.find(i => i.id === id);
         if (!item) return;
-        el.addEventListener('mouseenter', ev => this.showTooltip(item, ev, true));
-        el.addEventListener('mousemove', ev => this.moveTooltip(ev));
+        el.addEventListener('mouseenter', ev => { if (!this.isTouchUI()) this.showTooltip(item, ev, true); });
+        el.addEventListener('mousemove', ev => { if (!this.isTouchUI()) this.moveTooltip(ev); });
         el.addEventListener('mouseleave', () => this.hideTooltip());
-        el.addEventListener('click', () => { this.hideTooltip(); e.equipItem(id); });
+        el.addEventListener('click', () => {
+          this.hideTooltip();
+          if (this.isTouchUI()) this.openItemSheet(item, true);
+          else e.equipItem(id);
+        });
         el.addEventListener('contextmenu', ev => { ev.preventDefault(); e.toggleLockItem(id); });
       });
     }

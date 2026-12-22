@@ -633,23 +633,29 @@
         ctx.stroke();
       }
 
-      // 头顶血条、护盾条与名牌
+      // 头顶血条、护盾条与胶囊名牌（抬高并加底衬防与怪物文字糊在一起）
       const hpPct = Math.max(0, p.hp / engine.stats.maxHp);
-      ctx.fillStyle = 'rgba(10, 14, 20, 0.78)';
-      ctx.fillRect(-28, -44, 56, 6);
+      ctx.fillStyle = 'rgba(10, 14, 20, 0.85)';
+      ctx.fillRect(-28, -46, 56, 6);
       ctx.fillStyle = '#4ade80';
-      ctx.fillRect(-27, -43, 54 * hpPct, 4);
+      ctx.fillRect(-27, -45, 54 * hpPct, 4);
       if (p.shield > 0) {
         const shPct = Math.min(1, p.shield / engine.stats.maxHp);
         ctx.fillStyle = '#e6b35a';
-        ctx.fillRect(-27, -43, 54 * shPct, 2);
+        ctx.fillRect(-27, -45, 54 * shPct, 2);
       }
 
       ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+      const enhTag = wEnh > 0 ? ` +${wEnh}` : '';
+      const heroLabel = `Lv.${p.lv} ${p.name}${enhTag}`;
+      const hw = ctx.measureText(heroLabel).width;
+      ctx.fillStyle = 'rgba(8, 12, 18, 0.78)';
+      ctx.beginPath();
+      ctx.roundRect(-hw * 0.5 - 6, -64, hw + 12, 16, 4);
+      ctx.fill();
       ctx.textAlign = 'center';
       ctx.fillStyle = app.uniqueCount >= 3 ? '#fde68a' : '#f8fafc';
-      const enhTag = wEnh > 0 ? ` [+${wEnh}]` : '';
-      ctx.fillText(`Lv.${p.lv} ${p.name}${enhTag}`, 0, -49);
+      ctx.fillText(heroLabel, 0, -52);
 
       ctx.restore();
     }
@@ -973,6 +979,18 @@
         ctx.stroke();
       }
 
+      // 精英与 Boss 威严角饰轮廓
+      if (m.isElite || m.isBoss) {
+        ctx.strokeStyle = m.isBoss ? '#fbbf24' : '#f59e0b';
+        ctx.lineWidth = m.isBoss ? 3 : 2;
+        ctx.beginPath();
+        ctx.moveTo(-m.radius * 0.55, -m.radius * 0.65);
+        ctx.lineTo(-m.radius * 0.95, -m.radius * 1.15);
+        ctx.moveTo(m.radius * 0.55, -m.radius * 0.65);
+        ctx.lineTo(m.radius * 0.95, -m.radius * 1.15);
+        ctx.stroke();
+      }
+
       ctx.fillStyle = m.isBoss ? '#fef08a' : (m.hitFlash > 0 ? '#f43f5e' : fillCol);
       const eyeR = m.isBoss ? 4.2 : (m.isElite ? 3 : 2);
       ctx.beginPath();
@@ -980,23 +998,23 @@
       ctx.arc(m.radius * 0.28, -m.radius * 0.12 + pulse, eyeR, 0, Math.PI * 2);
       ctx.fill();
 
-      // 血条 + 护盾条（气氛组受伤时才显示紧凑血条，保持战场清爽）
+      // 血条 + 护盾条
       const showBar = m.isBoss || m.isElite || m.hp < m.maxHp;
       if (showBar) {
         const barW = m.isBoss ? 96 : (m.isElite ? 66 : 34);
         const hpPct = Math.max(0, m.hp / m.maxHp);
-        ctx.fillStyle = 'rgba(10, 14, 20, 0.84)';
-        ctx.fillRect(-barW * 0.5, -m.radius - 16, barW, m.isBoss ? 7 : (m.isElite ? 6 : 4));
+        ctx.fillStyle = 'rgba(10, 14, 20, 0.86)';
+        ctx.fillRect(-barW * 0.5, -m.radius - 15, barW, m.isBoss ? 7 : (m.isElite ? 6 : 4));
         ctx.fillStyle = m.isBoss ? '#f43f5e' : (m.isElite ? '#f59e0b' : '#ef4444');
-        ctx.fillRect(-barW * 0.5 + 1, -m.radius - 15, (barW - 2) * hpPct, m.isBoss ? 5 : (m.isElite ? 4 : 2));
+        ctx.fillRect(-barW * 0.5 + 1, -m.radius - 14, (barW - 2) * hpPct, m.isBoss ? 5 : (m.isElite ? 4 : 2));
         if (m.shield > 0 && m.maxShield > 0) {
           const shPct = Math.min(1, m.shield / m.maxShield);
           ctx.fillStyle = '#5eead4';
-          ctx.fillRect(-barW * 0.5 + 1, -m.radius - 15, (barW - 2) * shPct, 2);
+          ctx.fillRect(-barW * 0.5 + 1, -m.radius - 14, (barW - 2) * shPct, 2);
         }
       }
 
-      // 状态图标（流血/易伤/感电/冻结）
+      // 状态图标
       let statusStr = '';
       if (m.vulnTimer > 0) statusStr += '✦';
       if (m.bleedTimer > 0) statusStr += '🩸';
@@ -1005,18 +1023,29 @@
 
       const overLv = (m.lv || 1) > playerLv + 5;
       if (m.isBoss || m.isElite) {
-        ctx.font = (m.isBoss ? 'bold 13px' : 'bold 11px') + ' "Microsoft YaHei", sans-serif';
+        ctx.font = (m.isBoss ? 'bold 12px' : 'bold 11px') + ' "Microsoft YaHei", sans-serif';
+        const lvTag = overLv ? `☠Lv.${m.lv}` : `Lv.${m.lv}`;
+        const label = `${m.isBoss ? '♛ ' : '★ '}${m.name} ${lvTag}${statusStr ? ' ' + statusStr : ''}`;
+        const lw = ctx.measureText(label).width;
+        ctx.fillStyle = 'rgba(10, 14, 22, 0.78)';
+        ctx.beginPath();
+        ctx.roundRect(-lw * 0.5 - 5, -m.radius - 33, lw + 10, 16, 4);
+        ctx.fill();
         ctx.textAlign = 'center';
         ctx.fillStyle = overLv ? '#f87171' : (m.isBoss ? '#fda4af' : '#fcd34d');
-        const lvTag = overLv ? `☠Lv.${m.lv}` : `Lv.${m.lv}`;
-        ctx.fillText(`${m.isBoss ? '♛ ' : '★ '}${m.name} ${lvTag} ${statusStr}`, 0, -m.radius - 21);
+        ctx.fillText(label, 0, -m.radius - 21);
 
-        // 精英暗黑4词缀彩色标签！
         if (m.isElite && m.affixes && m.affixes.length > 0) {
           const afNames = m.affixes.map(k => (D.ELITE_AFFIXES[k] ? D.ELITE_AFFIXES[k].name : k)).join(' · ');
+          const afLbl = `[${afNames}]`;
           ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
-          ctx.fillStyle = '#e9d5ff';
-          ctx.fillText(`[${afNames}]`, 0, -m.radius - 34);
+          const aw = ctx.measureText(afLbl).width;
+          ctx.fillStyle = 'rgba(88, 28, 135, 0.78)';
+          ctx.beginPath();
+          ctx.roundRect(-aw * 0.5 - 5, -m.radius - 49, aw + 10, 14, 3);
+          ctx.fill();
+          ctx.fillStyle = '#f3e8ff';
+          ctx.fillText(afLbl, 0, -m.radius - 39);
         }
       } else if (statusStr) {
         ctx.font = '10px sans-serif';

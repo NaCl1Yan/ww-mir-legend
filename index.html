@@ -25,39 +25,40 @@
         </div>
         <div class="bar-wrap">
           <div class="bar-fill bar-hp" id="hudHpBar" style="width:100%"></div>
-          <div class="bar-text" id="hudHpText">360 / 360</div>
+          <div class="bar-text" id="hudHpText">260 / 260</div>
         </div>
         <div class="bar-wrap">
-          <div class="bar-fill bar-mp" id="hudMpBar" style="width:100%"></div>
-          <div class="bar-text" id="hudMpText">160 / 160</div>
+          <div class="bar-fill bar-mp" id="hudMpBar" style="width:40%"></div>
+          <div class="bar-text" id="hudMpText">声痕能量 40 / 100</div>
         </div>
-        <div class="bar-wrap" style="height:8px; margin-bottom:2px;">
+        <div class="bar-wrap exp-bar-wrap">
           <div class="bar-fill bar-exp" id="hudExpBar" style="width:0%"></div>
         </div>
         <div class="currency-row">
-          <span class="curr-gold">◈ <span id="hudGold">500</span> 金币</span>
-          <span class="curr-ore">◆ <span id="hudOre">20</span> 黑铁矿</span>
+          <span class="curr-gold">◈ <span id="hudGold">300</span></span>
+          <span class="curr-ore">◆ <span id="hudOre">12</span> 矿</span>
         </div>
       </div>
     </div>
 
-    <!-- 顶部中央：鸣潮声痕波形 + 地图横幅 -->
+    <!-- 顶部中央：地图标识 + 传送 / 回战场 -->
     <div class="hud-top-center ww-panel">
       <div class="tacet-wave" aria-hidden="true">
         <span></span><span></span><span></span><span></span><span></span>
       </div>
-      <div>
+      <div class="map-banner-text">
         <div class="map-banner-name" id="hudMapName">比奇野外</div>
-        <div class="map-banner-sub" id="hudMapSub">初入玛法 · 推荐 Lv.1+</div>
+        <div class="map-banner-sub" id="hudMapSub">Lv.1 ~ 10</div>
       </div>
-      <button class="ww-btn sm gold" id="btnQuickMaps" title="世界地图与 Boss 追踪 (M)">传送 / Boss</button>
+      <button class="ww-btn sm active" id="btnReturnBattle" style="display:none;">⚡ 回战场</button>
+      <button class="ww-btn sm gold" id="btnQuickMaps" title="世界地图与 Boss 追踪 (M)">传送</button>
     </div>
 
-    <!-- 右上角：雷达小地图 + 快捷控制 -->
+    <!-- 右上角：雷达小地图 + 响应式折叠快捷菜单 -->
     <div class="hud-top-right">
       <div class="minimap-box ww-panel">
         <div class="minimap-head">
-          <span>声痕战术雷达</span>
+          <span>战术雷达</span>
           <span id="hudCoords">0, 0</span>
         </div>
         <canvas id="minimapCanvas" width="174" height="112"></canvas>
@@ -66,15 +67,18 @@
           <button class="ww-btn sm danger" id="btnTrackBoss" style="display:none;">寻路</button>
         </div>
       </div>
-      <div class="top-actions">
-        <button class="ww-btn sm gold" id="btnOpenWardrobe" title="自由幻化武器/战甲光翼/头冠外观">✨ 幻化外观</button>
-        <button class="ww-btn sm" id="btnBackCity" title="瞬间回比奇安全区休整">回比奇城</button>
-        <button class="ww-btn sm" id="btnMute">🔊 音效开</button>
-        <button class="ww-btn sm" id="btnSaveNow">保存存档</button>
+      <div class="menu-toggle-wrap">
+        <button class="ww-btn sm gold mobile-menu-btn" id="btnToggleMenu">☰ 功能菜单</button>
+        <div class="top-actions" id="topActionsMenu">
+          <button class="ww-btn sm gold" id="btnOpenWardrobe" title="自由幻化武器/战甲光翼/头冠外观">✨ 幻化</button>
+          <button class="ww-btn sm" id="btnBackCity" title="瞬间回比奇安全区休整">回比奇城</button>
+          <button class="ww-btn sm" id="btnMute">🔊 音效开</button>
+          <button class="ww-btn sm" id="btnSaveNow">保存存档</button>
+        </div>
       </div>
     </div>
 
-    <!-- 左下角：战斗与极品爆装日志 -->
+    <!-- 左下角：战斗与极品爆装日志（桌面端显示） -->
     <div class="hud-bottom-left ww-panel">
       <div class="log-head">
         <span>✦ 玛法共鸣纪要</span>
@@ -83,42 +87,40 @@
       <div class="log-list" id="logList"></div>
     </div>
 
-    <!-- 底部中央：技能栏 + 吃药 + 良心内挂一键开关 -->
-    <div class="hud-bottom-center">
-      <div class="skill-bar ww-panel" id="skillBar">
-        <!-- 由 ui.js 动态渲染 1~5 技能 + Q 药水 + F 挂机 -->
+    <!-- 底部自适应双层停靠区（PC 端独立居中/居右，手机端自动垂直停靠安全区上方，绝不截断！） -->
+    <div class="hud-bottom-dock">
+      <div class="hud-bottom-center">
+        <div class="skill-bar ww-panel" id="skillBar"></div>
       </div>
-    </div>
-
-    <!-- 右下角：六大核心功能面板入口 -->
-    <div class="hud-bottom-right ww-panel">
-      <button class="ww-btn nav-btn" id="btnNavChar" title="角色、套装与背包 (C / B)" style="position:relative;">
-        <span class="nav-ico">⚔</span>
-        <span>背包</span>
-        <span class="badge" id="bagCountBadge">0/80</span>
-      </button>
-      <button class="ww-btn nav-btn" id="btnNavSkills" title="暗黑4多层技能树 (K)" style="position:relative;">
-        <span class="nav-ico">✦</span>
-        <span>技能树</span>
-        <span class="badge" id="skillPtsBadge" style="color:#fbbf24;"></span>
-      </button>
-      <button class="ww-btn nav-btn gold" id="btnNavCodex" title="暗金威能法典与刻印 (L)" style="position:relative;">
-        <span class="nav-ico">♛</span>
-        <span>威能</span>
-        <span class="badge" id="codexBadge" style="color:#e6b35a;">0/12</span>
-      </button>
-      <button class="ww-btn nav-btn" id="btnNavEnhance" title="部位无损强化 (E)">
-        <span class="nav-ico">⚒</span>
-        <span>强化</span>
-      </button>
-      <button class="ww-btn nav-btn" id="btnNavMaps" title="玛法地图与Boss (M)">
-        <span class="nav-ico">◈</span>
-        <span>地图</span>
-      </button>
-      <button class="ww-btn nav-btn" id="btnNavAuto" title="免费内挂与存档设置">
-        <span class="nav-ico">⚙</span>
-        <span>内挂</span>
-      </button>
+      <div class="hud-bottom-right ww-panel">
+        <button class="ww-btn nav-btn" id="btnNavChar" title="角色、套装与背包 (C / B)">
+          <span class="badge" id="bagCountBadge">0/80</span>
+          <span class="nav-ico">⚔</span>
+          <span class="nav-lbl">背包</span>
+        </button>
+        <button class="ww-btn nav-btn" id="btnNavSkills" title="暗黑4多层技能树 (K)">
+          <span class="badge badge-gold" id="skillPtsBadge"></span>
+          <span class="nav-ico">✦</span>
+          <span class="nav-lbl">技能树</span>
+        </button>
+        <button class="ww-btn nav-btn gold" id="btnNavCodex" title="暗金威能法典与刻印 (L)">
+          <span class="badge badge-uniq" id="codexBadge">0/12</span>
+          <span class="nav-ico">♛</span>
+          <span class="nav-lbl">威能</span>
+        </button>
+        <button class="ww-btn nav-btn" id="btnNavEnhance" title="部位无损强化 (E)">
+          <span class="nav-ico">⚒</span>
+          <span class="nav-lbl">强化</span>
+        </button>
+        <button class="ww-btn nav-btn" id="btnNavMaps" title="玛法地图与Boss (M)">
+          <span class="nav-ico">◈</span>
+          <span class="nav-lbl">地图</span>
+        </button>
+        <button class="ww-btn nav-btn" id="btnNavAuto" title="免费内挂与存档设置">
+          <span class="nav-ico">⚙</span>
+          <span class="nav-lbl">内挂</span>
+        </button>
+      </div>
     </div>
 
     <!-- 通用模态面板容器 -->
@@ -132,11 +134,15 @@
       </div>
     </div>
 
-    <!-- 装备对比悬浮提示框 -->
+    <!-- 触屏友好：装备详情与一键操作浮层（解决手机无悬停看不到词条的问题） -->
+    <div class="sheet-backdrop" id="itemSheetBackdrop">
+      <div class="item-sheet ww-panel" id="itemSheetCard"></div>
+    </div>
+
+    <!-- 桌面端装备对比悬浮提示框 -->
     <div id="itemTooltip" class="ww-panel"></div>
   </div>
 
-  <!-- 零依赖经典脚本顺序加载（直接双击 index.html 与本地服务均可完美运行） -->
   <script src="js/audio.js"></script>
   <script src="js/data.js"></script>
   <script src="js/engine.js"></script>
