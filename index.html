@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>鸣潮·传奇：苍雷霸业（无广告纯享版）</title>
+  <link rel="icon" type="image/jpeg" href="assets/dragon_emblem.jpg" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- 主游戏画布 -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- 左上角：漂泊战神角色状态面板 -->
+    <div class="hud-top-left ww-panel">
+      <div class="hero-avatar-wrap" id="btnOpenCharAvatar" title="点击打开角色与背包 (C)" style="cursor:pointer;">
+        <img src="assets/hero_portrait.jpg" alt="漂泊战神" />
+        <span class="hero-lv-badge" id="hudLv">Lv.1</span>
+      </div>
+      <div class="hero-info">
+        <div class="hero-title-row">
+          <span class="hero-name" id="hudName">漂泊战神</span>
+          <span class="power-chip" id="hudPower">战力 0</span>
+        </div>
+        <div class="bar-wrap">
+          <div class="bar-fill bar-hp" id="hudHpBar" style="width:100%"></div>
+          <div class="bar-text" id="hudHpText">360 / 360</div>
+        </div>
+        <div class="bar-wrap">
+          <div class="bar-fill bar-mp" id="hudMpBar" style="width:100%"></div>
+          <div class="bar-text" id="hudMpText">160 / 160</div>
+        </div>
+        <div class="bar-wrap" style="height:8px; margin-bottom:2px;">
+          <div class="bar-fill bar-exp" id="hudExpBar" style="width:0%"></div>
+        </div>
+        <div class="currency-row">
+          <span class="curr-gold">◈ <span id="hudGold">500</span> 金币</span>
+          <span class="curr-ore">◆ <span id="hudOre">20</span> 黑铁矿</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 顶部中央：鸣潮声痕波形 + 地图横幅 -->
+    <div class="hud-top-center ww-panel">
+      <div class="tacet-wave" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span>
+      </div>
+      <div>
+        <div class="map-banner-name" id="hudMapName">比奇野外</div>
+        <div class="map-banner-sub" id="hudMapSub">初入玛法 · 推荐 Lv.1+</div>
+      </div>
+      <button class="ww-btn sm gold" id="btnQuickMaps" title="世界地图与 Boss 追踪 (M)">传送 / Boss</button>
+    </div>
+
+    <!-- 右上角：雷达小地图 + 快捷控制 -->
+    <div class="hud-top-right">
+      <div class="minimap-box ww-panel">
+        <div class="minimap-head">
+          <span>声痕战术雷达</span>
+          <span id="hudCoords">0, 0</span>
+        </div>
+        <canvas id="minimapCanvas" width="174" height="112"></canvas>
+        <div class="boss-mini-status">
+          <span id="hudBossStatus">领主探测中...</span>
+          <button class="ww-btn sm danger" id="btnTrackBoss" style="display:none;">寻路</button>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="ww-btn sm" id="btnBackCity" title="瞬间回比奇安全区休整">回比奇城</button>
+        <button class="ww-btn sm" id="btnMute">🔊 音效开</button>
+        <button class="ww-btn sm" id="btnSaveNow">保存存档</button>
+      </div>
+    </div>
+
+    <!-- 左下角：战斗与极品爆装日志 -->
+    <div class="hud-bottom-left ww-panel">
+      <div class="log-head">
+        <span>✦ 玛法共鸣纪要</span>
+        <span style="color:var(--text-sub)">WASD走位 · 1-5技能 · 空格闪避</span>
+      </div>
+      <div class="log-list" id="logList"></div>
+    </div>
+
+    <!-- 底部中央：技能栏 + 吃药 + 良心内挂一键开关 -->
+    <div class="hud-bottom-center">
+      <div class="skill-bar ww-panel" id="skillBar">
+        <!-- 由 ui.js 动态渲染 1~5 技能 + Q 药水 + F 挂机 -->
+      </div>
+    </div>
+
+    <!-- 右下角：四大核心功能面板入口 -->
+    <div class="hud-bottom-right ww-panel">
+      <button class="ww-btn nav-btn" id="btnNavChar" title="角色与背包 (C / B)" style="position:relative;">
+        <span class="nav-ico">⚔</span>
+        <span>背包</span>
+        <span class="badge" id="bagCountBadge">0/80</span>
+      </button>
+      <button class="ww-btn nav-btn gold" id="btnNavEnhance" title="部位无损强化 (E)">
+        <span class="nav-ico">✦</span>
+        <span>强化</span>
+      </button>
+      <button class="ww-btn nav-btn" id="btnNavMaps" title="玛法地图与Boss (M)">
+        <span class="nav-ico">◈</span>
+        <span>地图</span>
+      </button>
+      <button class="ww-btn nav-btn" id="btnNavAuto" title="免费内挂与存档设置">
+        <span class="nav-ico">⚙</span>
+        <span>内挂</span>
+      </button>
+    </div>
+
+    <!-- 通用模态面板容器 -->
+    <div class="modal-backdrop" id="modalBackdrop">
+      <div class="modal-card ww-panel" id="modalCard">
+        <div class="modal-header">
+          <div class="modal-title" id="modalTitle">面板</div>
+          <button class="modal-close" id="modalClose" title="关闭 (ESC)">✕</button>
+        </div>
+        <div class="modal-body" id="modalBody"></div>
+      </div>
+    </div>
+
+    <!-- 装备对比悬浮提示框 -->
+    <div id="itemTooltip" class="ww-panel"></div>
+  </div>
+
+  <!-- 零依赖经典脚本顺序加载（直接双击 index.html 与本地服务均可完美运行） -->
+  <script src="js/audio.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
