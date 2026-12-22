@@ -11,6 +11,7 @@
     { id: 3, key: 'purple', name: '史诗', color: '#c084fc', bg: 'rgba(192,132,252,0.16)', beam: true,  mult: 1.82, affixMin: 2, affixMax: 3, sellGold: 620,  sellOre: 8 },
     { id: 4, key: 'orange', name: '传说', color: '#fb923c', bg: 'rgba(251,146,60,0.18)',  beam: true,  mult: 2.30, affixMin: 3, affixMax: 4, sellGold: 1600, sellOre: 18 },
     { id: 5, key: 'red',    name: '神品', color: '#f43f5e', bg: 'rgba(244,63,94,0.22)',   beam: true,  mult: 3.05, affixMin: 4, affixMax: 5, sellGold: 4200, sellOre: 45 },
+    { id: 6, key: 'unique', name: '暗金', color: '#e6b35a', bg: 'linear-gradient(135deg, rgba(168,118,45,0.34), rgba(28,20,12,0.92))', beam: true, mult: 3.85, affixMin: 4, affixMax: 5, sellGold: 9500, sellOre: 110 },
   ];
 
   const SLOTS = [
@@ -629,6 +630,203 @@
     return Math.floor(140 * Math.pow(lv, 1.85) + 80 * lv);
   }
 
+  // ============================================================
+  // 暗黑4风格 · 暗金专属威能池（仅暗金装备随机携带，分解永久收录法典，可无限刻印至其他暗金装备）
+  // ============================================================
+  const ASPECTS = [
+    {
+      id: 'twin_dragon',
+      name: '双龙鸣渊之威能',
+      tag: '青龙流',
+      color: '#5eead4',
+      min: 25, max: 55, unit: '%',
+      desc: v => `额外召唤第 2 条苍雷青龙永久协同作战，且所有青龙灵兽伤害提高 [${v}%]。`,
+    },
+    {
+      id: 'cyclone_halfmoon',
+      name: '星璇剑阵之威能',
+      tag: '半月流',
+      color: '#38bdf8',
+      min: 45, max: 85, unit: '%',
+      desc: v => `半月星弧进化为 360° 苍青飓风剑阵，并立即追加第 2 段旋转斩击（造成 [${v}%] 额外伤害）。`,
+    },
+    {
+      id: 'meteor_fire',
+      name: '焚天陨炎之威能',
+      tag: '烈火流',
+      color: '#fb923c',
+      min: 120, max: 220, unit: '%',
+      desc: v => `烈火共鸣命中后引爆赤金陨炎爆裂，对 170 范围内所有敌人造成 [${v}%] 攻击力的灼烧重击。`,
+    },
+    {
+      id: 'shadow_clone',
+      name: '影刃分身之威能',
+      tag: '影袭流',
+      color: '#c084fc',
+      min: 55, max: 95, unit: '%',
+      desc: v => `十步一杀在落点召唤 1 名鸣潮星辉残影分身（持续 5 秒），自动高速挥斩敌人（继承 [${v}%] 攻击力）。`,
+    },
+    {
+      id: 'cross_kaitian',
+      name: '裂穹双斩之威能',
+      tag: '开天流',
+      color: '#fbbf24',
+      min: 15, max: 32, unit: '%',
+      desc: v => `开天鸣渊斩进化为交叉 X 型双道巨型共鸣剑气，且开天斩冷却时间缩短 [${v}%]。`,
+    },
+    {
+      id: 'chain_lightning',
+      name: '九霄雷链之威能',
+      tag: '雷电特效',
+      color: '#2dd4bf',
+      min: 110, max: 195, unit: '%',
+      desc: v => `每次攻击有 32% 概率释放苍雷闪电链，在最多 5 名敌人间弹射并造成 [${v}%] 攻击力的雷霆伤害。`,
+    },
+    {
+      id: 'blood_nova',
+      name: '血怒爆裂之威能',
+      tag: '嗜血流',
+      color: '#f43f5e',
+      min: 130, max: 230, unit: '%',
+      desc: v => `击杀敌人引爆猩红血爆冲击波，对周围造成 [${v}%] 攻击伤害并立即回复 6% 最大生命值。`,
+    },
+    {
+      id: 'true_cut',
+      name: '破界切割之威能',
+      tag: '切割流',
+      color: '#f59e0b',
+      min: 150, max: 260, unit: '%',
+      desc: v => `暴击时刀刀切割真伤增幅至 [${v}%]，并附加目标当前生命 2% 的无视防御斩杀伤害。`,
+    },
+    {
+      id: 'resonance_shield',
+      name: '鎏金圣盾之威能',
+      tag: '防御特效',
+      color: '#e6b35a',
+      min: 22, max: 42, unit: '%',
+      desc: v => `每 8 秒生成一层吸收 [${v}%] 最大生命的鎏金声痕护盾，护盾存续期间攻击力提升 25%。`,
+    },
+    {
+      id: 'gale_fury',
+      name: '狂雷疾风之威能',
+      tag: '攻速流',
+      color: '#4ade80',
+      min: 3, max: 6, unit: '%',
+      desc: v => `每次命中叠加「疾风」层数（最高 10 层，持续 5 秒），每层提供 [${v}%] 攻击速度与 2% 暴击率。`,
+    },
+    {
+      id: 'sky_thunder',
+      name: '天降雷罚之威能',
+      tag: '技能联动',
+      color: '#60a5fa',
+      min: 145, max: 250, unit: '%',
+      desc: v => `施放任意主动技能时，在目标区域降下苍穹天雷，造成 [${v}%] 范围雷暴并麻痹敌人 0.8 秒。`,
+    },
+    {
+      id: 'fortune_hunter',
+      name: '至尊寻宝之威能',
+      tag: '打宝专属',
+      color: '#fde047',
+      min: 35, max: 75, unit: '%',
+      desc: v => `极品与暗金装备爆率额外提升 [${v}%]，且击杀精英或领主时立即缩减全部技能冷却 25%。`,
+    },
+  ];
+  const ASPECT_MAP = {};
+  ASPECTS.forEach(a => { ASPECT_MAP[a.id] = a; });
+
+  // 经典传奇特戒 / 装备专属被动效果（高阶/暗金饰品自动或随机附带）
+  const SPECIAL_EFFECTS = {
+    paralyze: { id: 'paralyze', name: '麻痹戒效', color: '#38bdf8', desc: '攻击有 14% 概率触发【麻痹】，定身敌人 1.5 秒并释放电锁特效。' },
+    protect:  { id: 'protect',  name: '护身戒效', color: '#5eead4', desc: '受击时自动消耗内力抵消 32% 伤害并弹出声痕护身波纹。' },
+    revive:   { id: 'revive',   name: '复活戒效', color: '#fbbf24', desc: '致命伤触发【浴火重生】：原地回满生命并震退周围怪物（45秒冷却）。' },
+    bloodlust:{ id: 'bloodlust',name: '嗜血神效', color: '#f43f5e', desc: '生命低于 50% 时激活血怒光环：攻击吸血翻倍、攻速提升 20%。' },
+  };
+
+  // ============================================================
+  // 装备可视外观图鉴（武器 / 战甲披风光翼 / 头冠光环 — 自动解锁、免费幻化）
+  // ============================================================
+  const APPEARANCES = {
+    weapon: [
+      { id: 'iron',      name: '青铜古刃',     tier: 1, color: '#94a3b8', trail: '#cbd5e1', desc: '初入玛法的基础铁刃' },
+      { id: 'axe',       name: '炼狱巨斧',     tier: 2, color: '#38bdf8', trail: '#7dd3fc', desc: '宽阔双刃重斧，苍蓝寒芒' },
+      { id: 'crescent',  name: '井中月弯刀',   tier: 3, color: '#5eead4', trail: '#99f6e4', desc: '修长流光弧月刃，剑气如水' },
+      { id: 'scepter',   name: '裁决鎏金杖刃', tier: 4, color: '#d9b872', trail: '#fde68a', desc: '祖玛神殿重器，鎏金声痕环绕' },
+      { id: 'twinblade', name: '怒斩血月刃',   tier: 5, color: '#f43f5e', trail: '#fda4af', desc: '赤月双弧血刃，斩出猩红残影' },
+      { id: 'tulong',    name: '屠龙苍雷巨刀', tier: 6, color: '#2dd4bf', trail: '#5eead4', desc: '传说宽背龙脊巨刀，电弧奔涌' },
+      { id: 'kaitian',   name: '开天鸣渊神剑', tier: 7, color: '#fbbf24', trail: '#fef08a', desc: '悬浮星棱光刃，裂空星辉拖尾' },
+    ],
+    armor: [
+      { id: 'novice',  name: '玄黑漂泊风衣', tier: 1, coat: '#0f141d', trim: '#d9b872', wing: null,      desc: '鸣潮漂泊者经典玄黑鎏金长风衣' },
+      { id: 'woma',    name: '沃玛苍鳞战袍', tier: 2, coat: '#0f1f2e', trim: '#38bdf8', wing: null,      desc: '幽蓝流光肩甲与苍鳞风衣' },
+      { id: 'zuma',    name: '祖玛鎏金斗篷', tier: 4, coat: '#211810', trim: '#eab308', wing: 'cape',    desc: '高贵古殿鎏金长披风' },
+      { id: 'chiyue',  name: '赤月血焰战铠', tier: 5, coat: '#240f17', trim: '#f43f5e', wing: 'flame',   desc: '猩红魔域战甲，背后浮现血焰羽翼' },
+      { id: 'thunder', name: '雷霆苍龙光翼', tier: 6, coat: '#0c1d28', trim: '#5eead4', wing: 'thunder', desc: '苍雷晶体龙翼展开，电芒流转' },
+      { id: 'emperor', name: '沙城至尊神翼', tier: 7, coat: '#1b1410', trim: '#fbbf24', wing: 'solar',   desc: '鸣渊星辉双翼与赤金龙袍' },
+    ],
+    helmet: [
+      { id: 'none',    name: '凌厉黑发（无饰）', tier: 1, color: '#0b0e14', desc: '展现漂泊者经典黑发金瞳' },
+      { id: 'circlet', name: '星纹战额环',     tier: 2, color: '#38bdf8', desc: '苍蓝微光发带额饰' },
+      { id: 'horn',    name: '苍雷龙角冠',     tier: 5, color: '#5eead4', desc: '晶莹青龙双角战冠' },
+      { id: 'crimson', name: '赤月血晶冕',     tier: 6, color: '#f43f5e', desc: '悬浮猩红星晶王冕' },
+      { id: 'halo',    name: '至尊鎏金神环',   tier: 7, color: '#fbbf24', desc: '脑后旋转的鸣潮鎏金声痕光环' },
+    ],
+  };
+
+  // ============================================================
+  // 暗黑4 经典多层树状技能树（5层集群 + 终极关键被动三选一）
+  // ============================================================
+  const SKILL_TREE_TIERS = [
+    { tier: 1, name: '第一层 · 基础集群',     reqSpent: 0,  color: '#94a3b8' },
+    { tier: 2, name: '第二层 · 核心技强化',   reqSpent: 3,  color: '#38bdf8' },
+    { tier: 3, name: '第三层 · 机动与青龙',   reqSpent: 8,  color: '#5eead4' },
+    { tier: 4, name: '第四层 · 掌控与解放',   reqSpent: 14, color: '#c084fc' },
+    { tier: 5, name: '第五层 · 终极关键被动（三选一）', reqSpent: 20, color: '#fbbf24', exclusive: true },
+  ];
+
+  const SKILL_TREE_NODES = [
+    // Tier 1
+    { id: 'basic_atk', tier: 1, col: 0, maxRank: 5, icon: '⚔', name: '重刃精研', parents: [],
+      desc: r => `攻击力 +${r * 6}%，普攻顺劈半径扩大 +${r * 8}%。` },
+    { id: 'basic_spd', tier: 1, col: 1, maxRank: 5, icon: '⚡', name: '迅影连斩', parents: [],
+      desc: r => `攻击速度 +${r * 5}%，移动速度 +${r * 3}%。` },
+    { id: 'basic_hp',  tier: 1, col: 2, maxRank: 5, icon: '🛡', name: '苍穹体魄', parents: [],
+      desc: r => `生命上限 +${r * 8}%，防御力 +${r * 6}%。` },
+
+    // Tier 2
+    { id: 'core_halfmoon', tier: 2, col: 0, maxRank: 3, icon: '☽', name: '半月星璇', parents: ['basic_atk', 'basic_spd'],
+      desc: r => `半月星弧伤害 +${r * 22}%，挥砍范围 +${r * 12}%。` },
+    { id: 'core_fire',     tier: 2, col: 1, maxRank: 3, icon: '🔥', name: '烈火焚心', parents: ['basic_atk'],
+      desc: r => `烈火共鸣伤害 +${r * 25}%，额外暴击率 +${r * 10}%。` },
+    { id: 'core_cut',      tier: 2, col: 2, maxRank: 3, icon: '✦', name: '破甲切割', parents: ['basic_atk', 'basic_hp'],
+      desc: r => `刀刀切割真伤 +${r * 20}%，对 Boss 额外增伤 +${r * 8}%。` },
+
+    // Tier 3
+    { id: 'util_blink',  tier: 3, col: 0, maxRank: 3, icon: '💨', name: '瞬影连闪', parents: ['core_halfmoon'],
+      desc: r => `十步一杀冷却 -${r * 12}%，麻痹延长 +${(r * 0.4).toFixed(1)} 秒，落点附带护盾。` },
+    { id: 'util_dragon', tier: 3, col: 1, maxRank: 3, icon: '🐉', name: '青龙共鸣', parents: ['core_fire'],
+      desc: r => `苍雷青龙伤害 +${r * 28}%，青龙攻击间隔缩短 ${r * 10}%。` },
+    { id: 'util_leech',  tier: 3, col: 2, maxRank: 3, icon: '🩸', name: '血脉虹吸', parents: ['core_cut'],
+      desc: r => `攻击吸血 +${(r * 2.5).toFixed(1)}%，自动回血与药剂治疗量 +${r * 15}%。` },
+
+    // Tier 4
+    { id: 'mast_kaitian', tier: 4, col: 0, maxRank: 3, icon: '☄', name: '开天碎星', parents: ['util_blink', 'util_dragon'],
+      desc: r => `开天鸣渊斩伤害 +${r * 26}%，剑气宽度 +${r * 15}%。` },
+    { id: 'mast_crit',    tier: 4, col: 1, maxRank: 3, icon: '💥', name: '致命声痕', parents: ['util_dragon'],
+      desc: r => `暴击率 +${r * 4}%，暴击伤害 +${r * 20}%。` },
+    { id: 'mast_cdr',     tier: 4, col: 2, maxRank: 3, icon: '⏱', name: '频率加速', parents: ['util_leech'],
+      desc: r => `全技能冷却缩减 +${r * 7}%，内力自然回复 +${r * 30}%。` },
+
+    // Tier 5: 终极关键被动（暗黑4经典三选一！）
+    { id: 'key_thunder', tier: 5, col: 0, maxRank: 1, icon: '⚡', name: '关键被动：苍雷主宰', parents: ['mast_kaitian'], keystone: true,
+      desc: () => `【苍雷御龙终极】青龙灵兽伤害翻倍，所有攻击与青龙雷击有 22% 概率降下 200% 苍雷天罚，周身常驻苍雷电弧！` },
+    { id: 'key_inferno', tier: 5, col: 1, maxRank: 1, icon: '🔥', name: '关键被动：赤炎霸主', parents: ['mast_crit'], keystone: true,
+      desc: () => `【赤炎霸刀终极】暴击伤害 +75%，烈火共鸣与开天鸣渊斩必定暴击，并在命中点留下持续 3 秒的赤金灼烧火海！` },
+    { id: 'key_shadow',  tier: 5, col: 2, maxRank: 1, icon: '🗡', name: '关键被动：血影修罗', parents: ['mast_cdr'], keystone: true,
+      desc: () => `【幻影嗜血终极】攻速 +35%、吸血 +10%，每第 4 次攻击自动唤出鸣潮血影残像同步挥出一道全额双倍斩击！` },
+  ];
+  const SKILL_NODE_MAP = {};
+  SKILL_TREE_NODES.forEach(n => { SKILL_NODE_MAP[n.id] = n; });
+
   global.GAME_DATA = {
     RARITIES,
     SLOTS,
@@ -642,5 +840,12 @@
     MAPS,
     MAP_BY_ID,
     expForLevel,
+    ASPECTS,
+    ASPECT_MAP,
+    SPECIAL_EFFECTS,
+    APPEARANCES,
+    SKILL_TREE_TIERS,
+    SKILL_TREE_NODES,
+    SKILL_NODE_MAP,
   };
 })(window);

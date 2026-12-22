@@ -46,6 +46,10 @@
       ui.toggleAuto();
     } else if (k === 'b' || k === 'c') {
       ui.openModal('char');
+    } else if (k === 'k') {
+      ui.openModal('skills');
+    } else if (k === 'l') {
+      ui.openModal('codex');
     } else if (k === 'e') {
       ui.openModal('enhance');
     } else if (k === 'm') {

@@ -67,6 +67,7 @@
         </div>
       </div>
       <div class="top-actions">
+        <button class="ww-btn sm gold" id="btnOpenWardrobe" title="自由幻化武器/战甲光翼/头冠外观">✨ 幻化外观</button>
         <button class="ww-btn sm" id="btnBackCity" title="瞬间回比奇安全区休整">回比奇城</button>
         <button class="ww-btn sm" id="btnMute">🔊 音效开</button>
         <button class="ww-btn sm" id="btnSaveNow">保存存档</button>
@@ -89,15 +90,25 @@
       </div>
     </div>
 
-    <!-- 右下角：四大核心功能面板入口 -->
+    <!-- 右下角：六大核心功能面板入口 -->
     <div class="hud-bottom-right ww-panel">
-      <button class="ww-btn nav-btn" id="btnNavChar" title="角色与背包 (C / B)" style="position:relative;">
+      <button class="ww-btn nav-btn" id="btnNavChar" title="角色、套装与背包 (C / B)" style="position:relative;">
         <span class="nav-ico">⚔</span>
         <span>背包</span>
         <span class="badge" id="bagCountBadge">0/80</span>
       </button>
-      <button class="ww-btn nav-btn gold" id="btnNavEnhance" title="部位无损强化 (E)">
+      <button class="ww-btn nav-btn" id="btnNavSkills" title="暗黑4多层技能树 (K)" style="position:relative;">
         <span class="nav-ico">✦</span>
+        <span>技能树</span>
+        <span class="badge" id="skillPtsBadge" style="color:#fbbf24;"></span>
+      </button>
+      <button class="ww-btn nav-btn gold" id="btnNavCodex" title="暗金威能法典与刻印 (L)" style="position:relative;">
+        <span class="nav-ico">♛</span>
+        <span>威能</span>
+        <span class="badge" id="codexBadge" style="color:#e6b35a;">0/12</span>
+      </button>
+      <button class="ww-btn nav-btn" id="btnNavEnhance" title="部位无损强化 (E)">
+        <span class="nav-ico">⚒</span>
         <span>强化</span>
       </button>
       <button class="ww-btn nav-btn" id="btnNavMaps" title="玛法地图与Boss (M)">

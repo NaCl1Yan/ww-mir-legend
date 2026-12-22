@@ -117,7 +117,14 @@
       this.init();
       if (!this.ctx) return;
 
-      if (rarityIdx >= 4) {
+      if (rarityIdx >= 6) {
+        // 暗黑4暗金（Unique）专属厚重低鸣 + 鎏金钟声回响
+        this._tone(130.81, 98.0, 0.72, 'sawtooth', 0.42, 0);
+        this._tone(523.25, 523.25, 0.45, 'triangle', 0.40, 0.05);
+        this._tone(783.99, 783.99, 0.48, 'sine', 0.42, 0.14);
+        this._tone(1046.5, 1046.5, 0.60, 'sine', 0.45, 0.24);
+        this._tone(1567.98, 1567.98, 0.75, 'triangle', 0.42, 0.36);
+      } else if (rarityIdx >= 4) {
         // 橙/红神装冲天光柱经典“叮-嗡-叮”
         this._tone(1046.5, 1046.5, 0.22, 'sine', 0.38, 0);
         this._tone(1318.5, 1318.5, 0.24, 'sine', 0.35, 0.07);
