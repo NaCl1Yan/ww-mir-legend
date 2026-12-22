@@ -59,34 +59,32 @@
 
       this.drawGround(ctx, map, engine.time);
       this.drawGroundZones(ctx, engine);
+      this.drawHazards(ctx, engine);
       this.drawBossTelegraphs(ctx, engine);
       this.drawDrops(ctx, engine);
       this.drawAfterimages(ctx, engine);
-
-      // 影刃分身
       this.drawClones(ctx, engine);
 
       const sortedMobs = engine.mobs.slice().sort((a, b) => a.y - b.y);
       for (const m of sortedMobs) {
         if (m.x + 120 < this.camX || m.x - 120 > this.camX + this.viewW ||
             m.y + 120 < this.camY || m.y - 120 > this.camY + this.viewH) continue;
-        this.drawMob(ctx, m, engine.time, m.id === p.targetId);
+        this.drawMob(ctx, m, engine.time, m.id === p.targetId, p.lv);
       }
 
-      // 主副苍雷青龙
       if (engine.dragon.active) this.drawDragon(ctx, engine.dragon, engine.time, p.dragonBuffTimer > 0, false);
       if (engine.dragon2 && engine.dragon2.active) this.drawDragon(ctx, engine.dragon2, engine.time, p.dragonBuffTimer > 0, true);
 
-      // 全身换装/幻化主角
       this.drawHero(ctx, engine);
-
+      this.drawProjectiles(ctx, engine);
       this.drawEffects(ctx, engine);
       this.drawAmbientParticles(ctx, engine, map);
       this.drawFloatTexts(ctx, engine);
 
       ctx.restore();
 
-      this.drawVignette(ctx, map, p.dragonBuffTimer > 0);
+      this.drawVignette(ctx, map, p.dragonBuffTimer > 0 || p.overdriveTimer > 0);
+      this.drawComboCounter(ctx, engine);
       this.drawAnnouncements(ctx, engine);
       if (this.mctx) this.drawMinimap(engine, map);
     }
@@ -166,23 +164,107 @@
       for (const z of engine.groundZones) {
         ctx.save();
         ctx.translate(z.x, z.y);
-        const alpha = Math.min(1, z.timer / 0.6) * 0.65;
+        const alpha = Math.min(1, z.timer / 0.6) * 0.72;
         ctx.globalAlpha = alpha;
-        const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, z.radius);
-        grad.addColorStop(0, 'rgba(254, 240, 138, 0.45)');
-        grad.addColorStop(0.55, 'rgba(251, 146, 60, 0.35)');
-        grad.addColorStop(1, 'rgba(244, 63, 94, 0)');
-        ctx.fillStyle = grad;
+
+        if (z.kind === 'field') {
+          // 万刃剑阵：紫色星辉法阵 + 8把高速旋转光剑
+          ctx.strokeStyle = '#c084fc';
+          ctx.fillStyle = 'rgba(192, 132, 252, 0.12)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.rotate(t * 2.8);
+          for (let i = 0; i < 8; i++) {
+            const a = (Math.PI * 2 * i) / 8;
+            ctx.save();
+            ctx.rotate(a);
+            ctx.fillStyle = '#e9d5ff';
+            ctx.fillRect(z.radius * 0.68, -2, 22, 4);
+            ctx.restore();
+          }
+        } else if (z.kind === 'vortex') {
+          // 声痕黑洞引力漩涡
+          ctx.rotate(-t * 3.2);
+          ctx.strokeStyle = '#4ade80';
+          ctx.fillStyle = 'rgba(16, 185, 129, 0.12)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.setLineDash([12, 8]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius * 0.45, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          // 熔岩火海
+          const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, z.radius);
+          grad.addColorStop(0, 'rgba(254, 240, 138, 0.48)');
+          grad.addColorStop(0.55, 'rgba(251, 146, 60, 0.36)');
+          grad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#fb923c';
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([8, 6]);
+          ctx.rotate(t * 1.4);
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius * 0.85, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    drawHazards(ctx, engine) {
+      if (!engine.hazards) return;
+      for (const h of engine.hazards) {
+        const prog = 1 - Math.max(0, h.timer / h.duration);
+        ctx.save();
+        ctx.translate(h.x, h.y);
+        ctx.fillStyle = h.color + '22';
+        ctx.strokeStyle = h.color;
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
+        ctx.arc(0, 0, h.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = h.color + '55';
+        ctx.beginPath();
+        ctx.arc(0, 0, h.radius * prog, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.strokeStyle = '#fb923c';
-        ctx.lineWidth = 1.6;
-        ctx.setLineDash([8, 6]);
-        ctx.rotate(t * 1.4);
+        ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ffffff';
+        const lbl = h.kind === 'molten' ? '🔥 熔火自爆!' : (h.kind === 'frozen' ? '❄ 冰冻脉冲!' : '⚡ 雷暴劈击!');
+        ctx.fillText(lbl, 0, 4);
+        ctx.restore();
+      }
+    }
+
+    drawProjectiles(ctx, engine) {
+      if (!engine.projectiles) return;
+      for (const pr of engine.projectiles) {
+        ctx.save();
+        ctx.translate(pr.x, pr.y);
+        ctx.rotate(Math.atan2(pr.vy, pr.vx));
+        ctx.shadowColor = pr.color;
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = pr.color;
+        ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(0, 0, z.radius * 0.85, 0, Math.PI * 2);
+        ctx.moveTo(16, 0); ctx.lineTo(-10, -7); ctx.lineTo(-4, 0); ctx.lineTo(-10, 7);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
         ctx.restore();
       }
@@ -398,14 +480,14 @@
         ctx.restore();
       }
 
-      // 强化共鸣 / 青龙狂暴 / 苍雷主宰脚底星环
-      if (minEnh >= 5 || p.dragonBuffTimer > 0 || engine.getNodeRank('key_thunder') > 0) {
+      // 强化共鸣 / 青龙狂暴 / 超频解放脚底星环
+      if (minEnh >= 5 || p.dragonBuffTimer > 0 || p.overdriveTimer > 0) {
         ctx.save();
-        ctx.strokeStyle = p.dragonBuffTimer > 0 ? '#5eead4' : (minEnh >= 15 ? '#f43f5e' : (minEnh >= 10 ? '#fbbf24' : '#38bdf8'));
-        ctx.lineWidth = minEnh >= 10 ? 2 : 1.4;
-        ctx.globalAlpha = 0.72;
+        ctx.strokeStyle = p.overdriveTimer > 0 ? '#fbbf24' : (p.dragonBuffTimer > 0 ? '#5eead4' : (minEnh >= 15 ? '#f43f5e' : (minEnh >= 10 ? '#fbbf24' : '#38bdf8')));
+        ctx.lineWidth = (p.overdriveTimer > 0 || minEnh >= 10) ? 2.4 : 1.4;
+        ctx.globalAlpha = 0.78;
         ctx.beginPath();
-        ctx.ellipse(0, 12, 27, 12, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 12, p.overdriveTimer > 0 ? 34 : 27, p.overdriveTimer > 0 ? 16 : 12, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -525,14 +607,29 @@
         ctx.restore();
       }
 
-      // 苍雷主宰终极被动周身流光电弧
-      if (engine.getNodeRank('key_thunder') > 0 && Math.random() < 0.35) {
-        ctx.strokeStyle = '#5eead4';
-        ctx.lineWidth = 1.6;
+      // 超频解放金身电弧 / 冰冻与禁锢受控视觉
+      if (p.overdriveTimer > 0 && Math.random() < 0.45) {
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2;
         const a1 = Math.random() * Math.PI * 2;
         ctx.beginPath();
         ctx.moveTo(Math.cos(a1) * 14, Math.sin(a1) * 14);
-        ctx.lineTo(Math.cos(a1 + 0.6) * 28, Math.sin(a1 + 0.6) * 24);
+        ctx.lineTo(Math.cos(a1 + 0.7) * 32, Math.sin(a1 + 0.7) * 28);
+        ctx.stroke();
+      }
+      if (p.freezeTimer > 0) {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.32)';
+        ctx.strokeStyle = '#7dd3fc';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, -4, 25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (p.rootTimer > 0) {
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(0, 12, 24, 11, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
 
@@ -786,12 +883,12 @@
       ctx.restore();
     }
 
-    drawMob(ctx, m, t, isTarget) {
+    drawMob(ctx, m, t, isTarget, playerLv = 1) {
       ctx.save();
       ctx.translate(m.x, m.y);
-      const pulse = Math.sin(t * 4 + m.x) * 1.5;
+      const pulse = Math.sin(t * 4 + m.x) * 1.4;
 
-      ctx.fillStyle = 'rgba(0,0,0,0.42)';
+      ctx.fillStyle = 'rgba(0,0,0,0.40)';
       ctx.beginPath();
       ctx.ellipse(0, m.radius * 0.75, m.radius * 0.85, m.radius * 0.38, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -811,7 +908,7 @@
         ctx.rotate(-t * 0.9);
         ctx.strokeStyle = '#f43f5e';
         ctx.lineWidth = 2.2;
-        ctx.globalAlpha = 0.7;
+        ctx.globalAlpha = 0.72;
         ctx.beginPath();
         ctx.arc(0, 0, m.radius + 14, 0, Math.PI * 2);
         ctx.stroke();
@@ -824,19 +921,24 @@
         }
         ctx.restore();
       } else if (m.isElite) {
-        ctx.strokeStyle = 'rgba(245, 158, 11, 0.75)';
-        ctx.lineWidth = 1.6;
+        // 暗黑4词缀精英专属旋转双环
+        ctx.save();
+        ctx.rotate(t * 1.3);
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([7, 5]);
         ctx.beginPath();
-        ctx.arc(0, 0, m.radius + 5, 0, Math.PI * 2);
+        ctx.arc(0, 0, m.radius + 8, 0, Math.PI * 2);
         ctx.stroke();
+        ctx.restore();
       }
 
-      const fillCol = m.hitFlash > 0 ? '#ffffff' : m.color;
+      const fillCol = m.hitFlash > 0 ? '#ffffff' : (m.freezeTimer > 0 ? '#7dd3fc' : m.color);
       ctx.fillStyle = '#141924';
       ctx.strokeStyle = fillCol;
-      ctx.lineWidth = m.isBoss ? 3 : 2;
+      ctx.lineWidth = m.isBoss ? 3 : (m.isElite ? 2.4 : 1.6);
       ctx.shadowColor = fillCol;
-      ctx.shadowBlur = m.isBoss ? 18 : (m.isElite ? 10 : 4);
+      ctx.shadowBlur = m.isBoss ? 18 : (m.isElite ? 12 : 3);
 
       ctx.beginPath();
       if (m.isBoss) {
@@ -860,32 +962,69 @@
       ctx.stroke();
       ctx.shadowBlur = 0;
 
+      // 精英能量护盾可视球
+      if (m.shield > 0) {
+        ctx.strokeStyle = '#5eead4';
+        ctx.fillStyle = 'rgba(94, 234, 212, 0.14)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, m.radius + 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
       ctx.fillStyle = m.isBoss ? '#fef08a' : (m.hitFlash > 0 ? '#f43f5e' : fillCol);
-      const eyeR = m.isBoss ? 4.2 : 2.3;
+      const eyeR = m.isBoss ? 4.2 : (m.isElite ? 3 : 2);
       ctx.beginPath();
       ctx.arc(-m.radius * 0.28, -m.radius * 0.12 + pulse, eyeR, 0, Math.PI * 2);
       ctx.arc(m.radius * 0.28, -m.radius * 0.12 + pulse, eyeR, 0, Math.PI * 2);
       ctx.fill();
 
-      if (m.stunTimer > 0) {
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(0, 0, m.radius + 6, 0, Math.PI * 2);
-        ctx.stroke();
+      // 血条 + 护盾条（气氛组受伤时才显示紧凑血条，保持战场清爽）
+      const showBar = m.isBoss || m.isElite || m.hp < m.maxHp;
+      if (showBar) {
+        const barW = m.isBoss ? 96 : (m.isElite ? 66 : 34);
+        const hpPct = Math.max(0, m.hp / m.maxHp);
+        ctx.fillStyle = 'rgba(10, 14, 20, 0.84)';
+        ctx.fillRect(-barW * 0.5, -m.radius - 16, barW, m.isBoss ? 7 : (m.isElite ? 6 : 4));
+        ctx.fillStyle = m.isBoss ? '#f43f5e' : (m.isElite ? '#f59e0b' : '#ef4444');
+        ctx.fillRect(-barW * 0.5 + 1, -m.radius - 15, (barW - 2) * hpPct, m.isBoss ? 5 : (m.isElite ? 4 : 2));
+        if (m.shield > 0 && m.maxShield > 0) {
+          const shPct = Math.min(1, m.shield / m.maxShield);
+          ctx.fillStyle = '#5eead4';
+          ctx.fillRect(-barW * 0.5 + 1, -m.radius - 15, (barW - 2) * shPct, 2);
+        }
       }
 
-      const barW = m.isBoss ? 92 : (m.isElite ? 56 : 42);
-      const hpPct = Math.max(0, m.hp / m.maxHp);
-      ctx.fillStyle = 'rgba(10, 14, 20, 0.82)';
-      ctx.fillRect(-barW * 0.5, -m.radius - 16, barW, m.isBoss ? 7 : 5);
-      ctx.fillStyle = m.isBoss ? '#f43f5e' : (m.isElite ? '#f59e0b' : '#ef4444');
-      ctx.fillRect(-barW * 0.5 + 1, -m.radius - 15, (barW - 2) * hpPct, m.isBoss ? 5 : 3);
+      // 状态图标（流血/易伤/感电/冻结）
+      let statusStr = '';
+      if (m.vulnTimer > 0) statusStr += '✦';
+      if (m.bleedTimer > 0) statusStr += '🩸';
+      if (m.shockTimer > 0) statusStr += '⚡';
+      if (m.freezeTimer > 0) statusStr += '❄';
 
-      ctx.font = (m.isBoss ? 'bold 13px' : '11px') + ' "Microsoft YaHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = m.isBoss ? '#fda4af' : (m.isElite ? '#fcd34d' : '#cbd5e1');
-      ctx.fillText(m.isBoss ? `♛ ${m.name}` : m.name, 0, -m.radius - 21);
+      const overLv = (m.lv || 1) > playerLv + 5;
+      if (m.isBoss || m.isElite) {
+        ctx.font = (m.isBoss ? 'bold 13px' : 'bold 11px') + ' "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = overLv ? '#f87171' : (m.isBoss ? '#fda4af' : '#fcd34d');
+        const lvTag = overLv ? `☠Lv.${m.lv}` : `Lv.${m.lv}`;
+        ctx.fillText(`${m.isBoss ? '♛ ' : '★ '}${m.name} ${lvTag} ${statusStr}`, 0, -m.radius - 21);
+
+        // 精英暗黑4词缀彩色标签！
+        if (m.isElite && m.affixes && m.affixes.length > 0) {
+          const afNames = m.affixes.map(k => (D.ELITE_AFFIXES[k] ? D.ELITE_AFFIXES[k].name : k)).join(' · ');
+          ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
+          ctx.fillStyle = '#e9d5ff';
+          ctx.fillText(`[${afNames}]`, 0, -m.radius - 34);
+        }
+      } else if (statusStr) {
+        ctx.font = '10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillText(statusStr, 0, -m.radius - 19);
+      }
+
       ctx.restore();
     }
 
@@ -1039,6 +1178,18 @@
           ctx.lineTo(len, w * 0.12); ctx.lineTo(0, w * 0.42);
           ctx.closePath();
           ctx.fill();
+        } else if (ef.type === 'dragon_laser') {
+          ctx.globalAlpha = alpha;
+          ctx.strokeStyle = ef.color || '#5eead4';
+          ctx.shadowColor = ef.color || '#5eead4';
+          ctx.shadowBlur = 20;
+          ctx.lineWidth = 10 * alpha;
+          ctx.beginPath();
+          ctx.moveTo(ef.x, ef.y); ctx.lineTo(ef.tx, ef.ty);
+          ctx.stroke();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 3 * alpha;
+          ctx.stroke();
         } else if (ef.type === 'dragon_lightning') {
           ctx.globalAlpha = alpha;
           ctx.strokeStyle = ef.color || '#5eead4';
@@ -1121,6 +1272,26 @@
       grad.addColorStop(1, dragonBuff ? 'rgba(13, 60, 68, 0.42)' : 'rgba(6, 9, 14, 0.52)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, this.viewW, this.viewH);
+    }
+
+    drawComboCounter(ctx, engine) {
+      if (engine.comboCount < 5 || engine.comboTimer <= 0) return;
+      const alpha = Math.min(1, engine.comboTimer / 0.8);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const x = this.viewW - 24;
+      const y = this.viewH * 0.44;
+      ctx.textAlign = 'right';
+      ctx.font = 'italic 900 32px "Segoe UI", "Microsoft YaHei", sans-serif';
+      ctx.fillStyle = 'rgba(0,0,0,0.65)';
+      ctx.fillText(`${engine.comboCount} 连杀`, x + 2, y + 2);
+      ctx.fillStyle = engine.comboCount >= 30 ? '#fbbf24' : (engine.comboCount >= 15 ? '#5eead4' : '#e2e8f0');
+      ctx.fillText(`${engine.comboCount} 连杀`, x, y);
+      ctx.font = '700 12px "Microsoft YaHei", sans-serif';
+      ctx.fillStyle = '#d9b872';
+      const title = engine.comboCount >= 50 ? '✦ 割草战神 · 势不可挡 ✦' : (engine.comboCount >= 20 ? '✦ 清屏风暴 ✦' : '✦ 声痕连斩 ✦');
+      ctx.fillText(title, x, y + 18);
+      ctx.restore();
     }
 
     drawAnnouncements(ctx, engine) {

@@ -1,750 +1,456 @@
 // ============================================================
-// 鸣潮·传奇：苍雷霸业 — 核心世界观、地图、装备、套装、词条与强化配置
+// 鸣潮·传奇：苍雷霸业 v3.0 — 暗黑4深度重构核心配置
+// （12主动技能树+二选一机制改造 / 纯机制暗金威能 / 暗黑4精英词缀 / 严格等级数值曲线）
 // ============================================================
 (function (global) {
   'use strict';
 
   const RARITIES = [
-    { id: 0, key: 'white',  name: '普通', color: '#cfd8dc', bg: 'rgba(207,216,220,0.10)', beam: false, mult: 1.0,  affixMin: 0, affixMax: 0, sellGold: 35,   sellOre: 1 },
-    { id: 1, key: 'green',  name: '精良', color: '#4ade80', bg: 'rgba(74,222,128,0.12)',  beam: false, mult: 1.22, affixMin: 1, affixMax: 1, sellGold: 95,   sellOre: 2 },
-    { id: 2, key: 'blue',   name: '稀有', color: '#38bdf8', bg: 'rgba(56,189,248,0.14)',  beam: true,  mult: 1.48, affixMin: 1, affixMax: 2, sellGold: 240,  sellOre: 4 },
-    { id: 3, key: 'purple', name: '史诗', color: '#c084fc', bg: 'rgba(192,132,252,0.16)', beam: true,  mult: 1.82, affixMin: 2, affixMax: 3, sellGold: 620,  sellOre: 8 },
-    { id: 4, key: 'orange', name: '传说', color: '#fb923c', bg: 'rgba(251,146,60,0.18)',  beam: true,  mult: 2.30, affixMin: 3, affixMax: 4, sellGold: 1600, sellOre: 18 },
-    { id: 5, key: 'red',    name: '神品', color: '#f43f5e', bg: 'rgba(244,63,94,0.22)',   beam: true,  mult: 3.05, affixMin: 4, affixMax: 5, sellGold: 4200, sellOre: 45 },
-    { id: 6, key: 'unique', name: '暗金', color: '#e6b35a', bg: 'linear-gradient(135deg, rgba(168,118,45,0.34), rgba(28,20,12,0.92))', beam: true, mult: 3.85, affixMin: 4, affixMax: 5, sellGold: 9500, sellOre: 110 },
+    { id: 0, key: 'white',  name: '普通', color: '#cfd8dc', bg: 'rgba(207,216,220,0.10)', beam: false, mult: 1.00, affixMin: 0, affixMax: 0, sellGold: 30,   sellOre: 1 },
+    { id: 1, key: 'green',  name: '精良', color: '#4ade80', bg: 'rgba(74,222,128,0.12)',  beam: false, mult: 1.18, affixMin: 1, affixMax: 1, sellGold: 85,   sellOre: 2 },
+    { id: 2, key: 'blue',   name: '稀有', color: '#38bdf8', bg: 'rgba(56,189,248,0.14)',  beam: true,  mult: 1.40, affixMin: 1, affixMax: 2, sellGold: 220,  sellOre: 4 },
+    { id: 3, key: 'purple', name: '史诗', color: '#c084fc', bg: 'rgba(192,132,252,0.16)', beam: true,  mult: 1.68, affixMin: 2, affixMax: 3, sellGold: 560,  sellOre: 8 },
+    { id: 4, key: 'orange', name: '传说', color: '#fb923c', bg: 'rgba(251,146,60,0.18)',  beam: true,  mult: 2.02, affixMin: 3, affixMax: 4, sellGold: 1450, sellOre: 16 },
+    { id: 5, key: 'red',    name: '神品', color: '#f43f5e', bg: 'rgba(244,63,94,0.22)',   beam: true,  mult: 2.48, affixMin: 4, affixMax: 5, sellGold: 3600, sellOre: 38 },
+    { id: 6, key: 'unique', name: '暗金', color: '#e6b35a', bg: 'linear-gradient(135deg, rgba(168,118,45,0.38), rgba(24,18,10,0.94))', beam: true, mult: 2.95, affixMin: 4, affixMax: 5, sellGold: 8800, sellOre: 95 },
   ];
 
   const SLOTS = [
-    { key: 'weapon',  name: '武器',   icon: '⚔', mainStat: 'atk' },
-    { key: 'helmet',  name: '头盔',   icon: '⛑', mainStat: 'hp'  },
-    { key: 'armor',   name: '战甲',   icon: '🛡', mainStat: 'def' },
-    { key: 'neck',    name: '项链',   icon: '◈', mainStat: 'atk' },
-    { key: 'wristL',  name: '左镯',   icon: '◎', mainStat: 'def' },
-    { key: 'wristR',  name: '右镯',   icon: '◎', mainStat: 'atk' },
-    { key: 'ringL',   name: '左戒',   icon: '◇', mainStat: 'atk' },
-    { key: 'ringR',   name: '右戒',   icon: '◇', mainStat: 'hp'  },
+    { key: 'weapon',  name: '武器', icon: '⚔', mainStat: 'atk' },
+    { key: 'helmet',  name: '头盔', icon: '⛑', mainStat: 'hp'  },
+    { key: 'armor',   name: '战甲', icon: '🛡', mainStat: 'def' },
+    { key: 'neck',    name: '项链', icon: '◈', mainStat: 'atk' },
+    { key: 'wristL',  name: '左镯', icon: '◎', mainStat: 'def' },
+    { key: 'wristR',  name: '右镯', icon: '◎', mainStat: 'atk' },
+    { key: 'ringL',   name: '左戒', icon: '◇', mainStat: 'atk' },
+    { key: 'ringR',   name: '右戒', icon: '◇', mainStat: 'hp'  },
   ];
-
   const SLOT_MAP = {};
   SLOTS.forEach(s => { SLOT_MAP[s.key] = s; });
 
-  // 经典传奇套装羁绊（2 / 4 / 6 件激活）
+  // 经典传奇套装羁绊（收紧平衡，突出构筑成长感）
   const SETS = {
     woma: {
-      id: 'woma',
-      name: '沃玛套装',
-      tier: 2,
-      color: '#38bdf8',
+      id: 'woma', name: '沃玛套装', tier: 2, color: '#38bdf8',
       bonuses: {
-        2: { desc: '攻击 +12%，生命 +15%', atkPct: 0.12, hpPct: 0.15 },
-        4: { desc: '暴击率 +8%，攻击吸血 +3%', critRate: 0.08, lifesteal: 0.03 },
-        6: { desc: '刀刀切割 +180，攻速 +12%', cutDmg: 180, atkSpd: 0.12 },
+        2: { desc: '攻击 +8%，生命 +10%', atkPct: 0.08, hpPct: 0.10 },
+        4: { desc: '暴击率 +6%，攻击吸血 +2%', critRate: 0.06, lifesteal: 0.02 },
+        6: { desc: '声痕产能量 +20%，攻速 +10%', energyGain: 0.20, atkSpd: 0.10 },
       },
     },
     zuma: {
-      id: 'zuma',
-      name: '祖玛套装',
-      tier: 4,
-      color: '#c084fc',
+      id: 'zuma', name: '祖玛套装', tier: 4, color: '#c084fc',
       bonuses: {
-        2: { desc: '攻击 +18%，防御 +20%', atkPct: 0.18, defPct: 0.20 },
-        4: { desc: '暴击伤害 +35%，攻击吸血 +5%', critDmg: 0.35, lifesteal: 0.05 },
-        6: { desc: '刀刀切割 +520，技能伤害 +22%', cutDmg: 520, skillDmg: 0.22 },
+        2: { desc: '攻击 +12%，防御 +14%', atkPct: 0.12, defPct: 0.14 },
+        4: { desc: '暴击伤害 +25%，攻击吸血 +3%', critDmg: 0.25, lifesteal: 0.03 },
+        6: { desc: '技能伤害 +18%，冷却缩减 +8%', skillDmg: 0.18, cdr: 0.08 },
       },
     },
     chiyue: {
-      id: 'chiyue',
-      name: '赤月圣战套',
-      tier: 5,
-      color: '#fb923c',
+      id: 'chiyue', name: '赤月圣战套', tier: 5, color: '#fb923c',
       bonuses: {
-        2: { desc: '攻击 +26%，生命 +28%', atkPct: 0.26, hpPct: 0.28 },
-        4: { desc: '暴击率 +14%，攻击吸血 +7%', critRate: 0.14, lifesteal: 0.07 },
-        6: { desc: '刀刀切割 +1250，攻速 +20%', cutDmg: 1250, atkSpd: 0.20 },
+        2: { desc: '攻击 +16%，生命 +18%', atkPct: 0.16, hpPct: 0.18 },
+        4: { desc: '暴击率 +10%，攻击吸血 +4.5%', critRate: 0.10, lifesteal: 0.045 },
+        6: { desc: '流血与易伤增效 +25%，攻速 +15%', statusDmg: 0.25, atkSpd: 0.15 },
       },
     },
     leiting: {
-      id: 'leiting',
-      name: '雷霆苍龙套',
-      tier: 6,
-      color: '#5eead4',
+      id: 'leiting', name: '雷霆苍龙套', tier: 6, color: '#5eead4',
       bonuses: {
-        2: { desc: '攻击 +36%，苍雷青龙伤害 +40%', atkPct: 0.36, dragonPct: 0.40 },
-        4: { desc: '暴击伤害 +55%，攻击吸血 +9%', critDmg: 0.55, lifesteal: 0.09 },
-        6: { desc: '刀刀切割 +2800，技能伤害 +35%', cutDmg: 2800, skillDmg: 0.35 },
+        2: { desc: '攻击 +22%，青龙伤害 +35%', atkPct: 0.22, dragonPct: 0.35 },
+        4: { desc: '暴击伤害 +40%，冷却缩减 +10%', critDmg: 0.40, cdr: 0.10 },
+        6: { desc: '技能伤害 +26%，声痕产能量 +30%', skillDmg: 0.26, energyGain: 0.30 },
       },
     },
     zhanshen: {
-      id: 'zhanshen',
-      name: '战神星辉套',
-      tier: 7,
-      color: '#f59e0b',
+      id: 'zhanshen', name: '战神星辉套', tier: 7, color: '#f59e0b',
       bonuses: {
-        2: { desc: '攻击 +48%，全防御 +35%', atkPct: 0.48, defPct: 0.35 },
-        4: { desc: '暴击率 +18%，暴击伤害 +75%', critRate: 0.18, critDmg: 0.75 },
-        6: { desc: '刀刀切割 +5800，攻击吸血 +12%', cutDmg: 5800, lifesteal: 0.12 },
+        2: { desc: '攻击 +28%，防御 +24%', atkPct: 0.28, defPct: 0.24 },
+        4: { desc: '暴击率 +14%，暴击伤害 +55%', critRate: 0.14, critDmg: 0.55 },
+        6: { desc: '攻击吸血 +7%，对精英/Boss增伤 +22%', lifesteal: 0.07, bossDmgPct: 0.22 },
       },
     },
     tulong: {
-      id: 'tulong',
-      name: '屠龙霸主套',
-      tier: 8,
-      color: '#f43f5e',
+      id: 'tulong', name: '屠龙霸主套', tier: 8, color: '#f43f5e',
       bonuses: {
-        2: { desc: '全属性 +60%，攻击吸血 +12%', atkPct: 0.60, hpPct: 0.60, defPct: 0.60, lifesteal: 0.12 },
-        4: { desc: '刀刀切割 +12000，攻速 +30%', cutDmg: 12000, atkSpd: 0.30 },
-        6: { desc: '技能伤害 +60%，青龙伤害 +80%，极品爆率 +35%', skillDmg: 0.60, dragonPct: 0.80, dropRate: 0.35 },
+        2: { desc: '全属性 +32%，冷却缩减 +12%', atkPct: 0.32, hpPct: 0.32, defPct: 0.32, cdr: 0.12 },
+        4: { desc: '攻速 +22%，攻击吸血 +8%', atkSpd: 0.22, lifesteal: 0.08 },
+        6: { desc: '技能伤害 +40%，青龙伤害 +60%，易伤/流血增效 +35%', skillDmg: 0.40, dragonPct: 0.60, statusDmg: 0.35 },
       },
     },
   };
 
-  // 按梯队（1~8阶）划分的传奇经典装备名称与数值基底
+  // 按地图等级段精准匹配的 8 阶装备基底（严格控制曲线，告别提前 20 级碾压）
   const TIER_ITEMS = [
     null,
-    // Tier 1: 比奇野外 / 骷髅洞
     {
-      tier: 1, reqLv: 1, setId: null,
-      atk: 16, def: 8, hp: 110,
-      weaponStyle: 'iron',
+      tier: 1, reqLv: 1, setId: null, atk: 12, def: 6, hp: 90,
       names: {
-        weapon: ['青铜短刃', '乌木剑', '八荒刀'],
-        helmet: ['青铜头盔', '星纹铁盔'],
-        armor:  ['轻型玄甲', '中型战衣'],
-        neck:   ['传统项链', '虎齿微光链'],
-        wristL: ['铁手镯', '青铜护腕'],
-        wristR: ['钢手镯', '坚固手套'],
-        ringL:  ['古铜戒指', '六角戒指'],
-        ringR:  ['玻璃星戒', '牛角戒指'],
+        weapon: ['青铜短刃', '乌木剑', '八荒刀'], helmet: ['青铜头盔', '星纹铁盔'],
+        armor: ['轻型玄甲', '中型战衣'], neck: ['传统项链', '虎齿微光链'],
+        wristL: ['铁手镯', '青铜护腕'], wristR: ['钢手镯', '坚固手套'],
+        ringL: ['古铜戒指', '六角戒指'], ringR: ['玻璃星戒', '牛角戒指'],
       },
     },
-    // Tier 2: 骷髅洞 / 僵尸洞（沃玛套）
     {
-      tier: 2, reqLv: 12, setId: 'woma',
-      atk: 38, def: 18, hp: 260,
-      weaponStyle: 'azure',
+      tier: 2, reqLv: 10, setId: 'woma', atk: 28, def: 14, hp: 210,
       names: {
-        weapon: ['斩马刀', '炼狱战斧', '修罗长刃'],
-        helmet: ['沃玛道盔', '记忆头盔'],
-        armor:  ['重盔战甲', '沃玛玄袍'],
-        neck:   ['幽灵项链', '沃玛记忆链'],
-        wristL: ['死神手套', '沃玛左腕'],
-        wristR: ['幽灵手套', '沃玛右腕'],
-        ringL:  ['龙之戒指', '沃玛战戒'],
-        ringR:  ['红宝石星戒', '铂金灵戒'],
+        weapon: ['斩马刀', '炼狱战斧', '修罗长刃'], helmet: ['沃玛道盔', '记忆头盔'],
+        armor: ['重盔战甲', '沃玛玄袍'], neck: ['幽灵项链', '沃玛记忆链'],
+        wristL: ['死神手套', '沃玛左腕'], wristR: ['幽灵手套', '沃玛右腕'],
+        ringL: ['龙之戒指', '沃玛战戒'], ringR: ['红宝石星戒', '铂金灵戒'],
       },
     },
-    // Tier 3: 蜈蚣洞（过渡高阶）
     {
-      tier: 3, reqLv: 24, setId: 'woma',
-      atk: 78, def: 36, hp: 560,
-      weaponStyle: 'azure',
+      tier: 3, reqLv: 20, setId: 'woma', atk: 58, def: 28, hp: 440,
       names: {
-        weapon: ['井中月', '命运之刃', '凌霜长刀'],
-        helmet: ['黑铁头盔', '苍穹铁盔'],
-        armor:  ['战神盔甲', '幽灵战衣'],
-        neck:   ['绿色项链', '疾风声痕链'],
-        wristL: ['阎罗手套', '骑士手镯'],
-        wristR: ['骑士右镯', '苍雷护手'],
-        ringL:  ['力量戒指', '泰坦灵戒'],
-        ringR:  ['紫碧螺戒', '复活星环'],
+        weapon: ['井中月', '命运之刃', '凌霜长刀'], helmet: ['黑铁头盔', '苍穹铁盔'],
+        armor: ['战神盔甲', '幽灵战衣'], neck: ['绿色项链', '疾风声痕链'],
+        wristL: ['阎罗手套', '骑士手镯'], wristR: ['骑士右镯', '苍雷护手'],
+        ringL: ['力量戒指', '泰坦灵戒'], ringR: ['紫碧螺戒', '复活星环'],
       },
     },
-    // Tier 4: 祖玛寺庙（祖玛套）
     {
-      tier: 4, reqLv: 35, setId: 'zuma',
-      atk: 155, def: 72, hp: 1180,
-      weaponStyle: 'gold',
+      tier: 4, reqLv: 32, setId: 'zuma', atk: 112, def: 54, hp: 880,
       names: {
-        weapon: ['裁决之杖', '骨玉权杖', '龙纹剑'],
-        helmet: ['祖玛圣盔', '黑铁王冠'],
-        armor:  ['天魔神甲', '圣战宝甲'],
-        neck:   ['祖玛绿链', '圣痕吊坠'],
-        wristL: ['祖玛骑士镯', '星辉左腕'],
-        wristR: ['祖玛阎罗镯', '星辉右腕'],
-        ringL:  ['祖玛力量戒', '麻痹星戒'],
-        ringR:  ['祖玛护身戒', '祈祷灵戒'],
+        weapon: ['裁决之杖', '骨玉权杖', '龙纹剑'], helmet: ['祖玛圣盔', '黑铁王冠'],
+        armor: ['天魔神甲', '圣战宝甲'], neck: ['祖玛绿链', '圣痕吊坠'],
+        wristL: ['祖玛骑士镯', '星辉左腕'], wristR: ['祖玛阎罗镯', '星辉右腕'],
+        ringL: ['祖玛力量戒', '麻痹星戒'], ringR: ['祖玛护身戒', '祈祷灵戒'],
       },
     },
-    // Tier 5: 赤月魔穴（赤月圣战套）
     {
-      tier: 5, reqLv: 48, setId: 'chiyue',
-      atk: 310, def: 145, hp: 2450,
-      weaponStyle: 'crimson',
+      tier: 5, reqLv: 44, setId: 'chiyue', atk: 215, def: 105, hp: 1750,
       names: {
-        weapon: ['怒斩', '逍遥扇', '血饮星刃'],
-        helmet: ['圣战头盔', '赤月玄冠'],
-        armor:  ['天尊星甲', '法神赤袍'],
-        neck:   ['圣战项链', '赤月血晶链'],
-        wristL: ['圣战左镯', '赤月护腕'],
-        wristR: ['圣战右镯', '血魔护手'],
-        ringL:  ['圣战戒指', '赤月狂戒'],
-        ringR:  ['天尊灵戒', '嗜血魔戒'],
+        weapon: ['怒斩', '逍遥扇', '血饮星刃'], helmet: ['圣战头盔', '赤月玄冠'],
+        armor: ['天尊星甲', '法神赤袍'], neck: ['圣战项链', '赤月血晶链'],
+        wristL: ['圣战左镯', '赤月护腕'], wristR: ['圣战右镯', '血魔护手'],
+        ringL: ['圣战戒指', '赤月狂戒'], ringR: ['天尊灵戒', '嗜血魔戒'],
       },
     },
-    // Tier 6: 魔龙岭（雷霆苍龙套）
     {
-      tier: 6, reqLv: 62, setId: 'leiting',
-      atk: 620, def: 280, hp: 5100,
-      weaponStyle: 'thunder',
+      tier: 6, reqLv: 56, setId: 'leiting', atk: 410, def: 195, hp: 3450,
       names: {
-        weapon: ['屠龙刀', '霸者之刃', '苍雷斩龙刃'],
-        helmet: ['雷霆战盔', '苍龙角冠'],
-        armor:  ['雷霆战甲', '魔龙鳞袍'],
-        neck:   ['雷霆项链', '苍雷共鸣链'],
-        wristL: ['雷霆左腕', '奔雷护镯'],
-        wristR: ['雷霆右腕', '朔雷护手'],
-        ringL:  ['雷霆战戒', '苍龙震戒'],
-        ringR:  ['麻痹苍戒', '雷狱灵戒'],
+        weapon: ['屠龙刀', '霸者之刃', '苍雷斩龙刃'], helmet: ['雷霆战盔', '苍龙角冠'],
+        armor: ['雷霆战甲', '魔龙鳞袍'], neck: ['雷霆项链', '苍雷共鸣链'],
+        wristL: ['雷霆左腕', '奔雷护镯'], wristR: ['雷霆右腕', '朔雷护手'],
+        ringL: ['雷霆战戒', '苍龙震戒'], ringR: ['麻痹苍戒', '雷狱灵戒'],
       },
     },
-    // Tier 7: 魔龙殿深处 / 沙巴克外围（战神星辉套）
     {
-      tier: 7, reqLv: 78, setId: 'zhanshen',
-      atk: 1220, def: 540, hp: 10500,
-      weaponStyle: 'solar',
+      tier: 7, reqLv: 70, setId: 'zhanshen', atk: 780, def: 365, hp: 6800,
       names: {
-        weapon: ['开天', '镇天星刃', '玄天长刀'],
-        helmet: ['战神王盔', '星辉玄冠'],
-        armor:  ['凤天魔甲', '凰天战袍'],
-        neck:   ['战神项链', '星渊鎏金链'],
-        wristL: ['战神左镯', '鎏金星腕'],
-        wristR: ['战神右镯', '裂空护手'],
-        ringL:  ['战神戒指', '星穹暴戒'],
-        ringR:  ['护身神戒', '不朽灵戒'],
+        weapon: ['开天', '镇天星刃', '玄天长刀'], helmet: ['战神王盔', '星辉玄冠'],
+        armor: ['凤天魔甲', '凰天战袍'], neck: ['战神项链', '星渊鎏金链'],
+        wristL: ['战神左腕', '鎏金星腕'], wristR: ['战神右腕', '裂空护手'],
+        ringL: ['战神戒指', '星穹暴戒'], ringR: ['护身神戒', '不朽灵戒'],
       },
     },
-    // Tier 8: 沙巴克秘境（屠龙霸主套）
     {
-      tier: 8, reqLv: 95, setId: 'tulong',
-      atk: 2450, def: 1050, hp: 22000,
-      weaponStyle: 'mythic',
+      tier: 8, reqLv: 85, setId: 'tulong', atk: 1480, def: 690, hp: 13500,
       names: {
-        weapon: ['倚天·共鸣屠龙', '鸣渊开天斩', '沙城霸主神刃'],
-        helmet: ['霸主皇冠', '鸣潮星渊盔'],
-        armor:  ['霸主龙鳞神甲', '玄穹鎏金圣衣'],
-        neck:   ['霸主声痕链', '龙魂共鸣坠'],
-        wristL: ['霸主龙纹左镯', '斩星护腕'],
-        wristR: ['霸主龙纹右镯', '破渊护手'],
-        ringL:  ['沙城至尊麻痹戒', '屠龙神戒'],
-        ringR:  ['沙城不灭复活戒', '龙皇星戒'],
+        weapon: ['倚天·共鸣屠龙', '鸣渊开天斩', '沙城霸主神刃'], helmet: ['霸主皇冠', '鸣潮星渊盔'],
+        armor: ['霸主龙鳞神甲', '玄穹鎏金圣衣'], neck: ['霸主声痕链', '龙魂共鸣坠'],
+        wristL: ['霸主龙纹左镯', '斩星护腕'], wristR: ['霸主龙纹右镯', '破渊护手'],
+        ringL: ['沙城至尊麻痹戒', '屠龙神戒'], ringR: ['沙城不灭复活戒', '龙皇星戒'],
       },
     },
   ];
 
-  // 随机极品词条池
+  // 随机词条池（收紧刀刀切割，加入冷却缩减/易伤流血增效等暗黑4构筑词条）
   const AFFIX_POOL = [
-    { key: 'cutDmg',    name: '刀刀切割', fmt: v => '+' + Math.round(v),           base: [18, 45],     tierScale: 2.05 },
-    { key: 'lifesteal', name: '攻击吸血', fmt: v => '+' + (v * 100).toFixed(1) + '%', base: [0.008, 0.018], tierScale: 1.24, cap: 0.09 },
-    { key: 'critRate',  name: '暴击几率', fmt: v => '+' + (v * 100).toFixed(1) + '%', base: [0.015, 0.035], tierScale: 1.18, cap: 0.14 },
-    { key: 'critDmg',   name: '暴击伤害', fmt: v => '+' + Math.round(v * 100) + '%',  base: [0.06, 0.14],   tierScale: 1.22, cap: 0.60 },
-    { key: 'atkSpd',    name: '攻击速度', fmt: v => '+' + Math.round(v * 100) + '%',  base: [0.02, 0.05],   tierScale: 1.16, cap: 0.18 },
-    { key: 'atkPct',    name: '攻击加成', fmt: v => '+' + Math.round(v * 100) + '%',  base: [0.03, 0.07],   tierScale: 1.20, cap: 0.28 },
-    { key: 'hpPct',     name: '生命加成', fmt: v => '+' + Math.round(v * 100) + '%',  base: [0.04, 0.09],   tierScale: 1.20, cap: 0.35 },
-    { key: 'skillDmg',  name: '技能增伤', fmt: v => '+' + Math.round(v * 100) + '%',  base: [0.04, 0.09],   tierScale: 1.20, cap: 0.35 },
-    { key: 'dropRate',  name: '极品爆率', fmt: v => '+' + Math.round(v * 100) + '%',  base: [0.03, 0.08],   tierScale: 1.18, cap: 0.30 },
+    { key: 'cutDmg',     name: '刀刀切割', fmt: v => '+' + Math.round(v),             base: [6, 15],        tierScale: 1.72 },
+    { key: 'lifesteal',  name: '攻击吸血', fmt: v => '+' + (v * 100).toFixed(1) + '%', base: [0.005, 0.012], tierScale: 1.18, cap: 0.055 },
+    { key: 'critRate',   name: '暴击几率', fmt: v => '+' + (v * 100).toFixed(1) + '%', base: [0.012, 0.028], tierScale: 1.15, cap: 0.11 },
+    { key: 'critDmg',    name: '暴击伤害', fmt: v => '+' + Math.round(v * 100) + '%',  base: [0.05, 0.12],   tierScale: 1.18, cap: 0.45 },
+    { key: 'atkSpd',     name: '攻击速度', fmt: v => '+' + Math.round(v * 100) + '%',  base: [0.02, 0.045],  tierScale: 1.14, cap: 0.14 },
+    { key: 'cdr',        name: '冷却缩减', fmt: v => '+' + (v * 100).toFixed(1) + '%', base: [0.015, 0.035], tierScale: 1.14, cap: 0.10 },
+    { key: 'statusDmg',  name: '状态增伤', fmt: v => '+' + Math.round(v * 100) + '%',  base: [0.04, 0.10],   tierScale: 1.18, cap: 0.35 },
+    { key: 'energyGain', name: '能量获取', fmt: v => '+' + Math.round(v * 100) + '%',  base: [0.04, 0.09],   tierScale: 1.15, cap: 0.25 },
+    { key: 'atkPct',     name: '攻击加成', fmt: v => '+' + Math.round(v * 100) + '%',  base: [0.025, 0.055], tierScale: 1.16, cap: 0.20 },
+    { key: 'hpPct',      name: '生命加成', fmt: v => '+' + Math.round(v * 100) + '%',  base: [0.03, 0.07],   tierScale: 1.16, cap: 0.25 },
   ];
 
-  // 强化 +1 ~ +15 曲线（无损继承在槽位上，不碎不掉级，失败积攒祝福值必成）
+  // 部位强化曲线（收紧早期膨胀，强调循序渐进）
   const ENHANCE_TABLE = [
     null,
-    { lv: 1,  rate: 1.00, gold: 200,    ore: 4,   bonusPct: 0.08,  flatAtk: 6,    flatDef: 3,   flatHp: 45   },
-    { lv: 2,  rate: 1.00, gold: 420,    ore: 7,   bonusPct: 0.16,  flatAtk: 14,   flatDef: 7,   flatHp: 100  },
-    { lv: 3,  rate: 0.95, gold: 780,    ore: 12,  bonusPct: 0.25,  flatAtk: 24,   flatDef: 12,  flatHp: 175  },
-    { lv: 4,  rate: 0.88, gold: 1350,   ore: 18,  bonusPct: 0.35,  flatAtk: 38,   flatDef: 19,  flatHp: 280  },
-    { lv: 5,  rate: 0.80, gold: 2200,   ore: 26,  bonusPct: 0.46,  flatAtk: 56,   flatDef: 28,  flatHp: 420  },
-    { lv: 6,  rate: 0.72, gold: 3500,   ore: 38,  bonusPct: 0.58,  flatAtk: 82,   flatDef: 42,  flatHp: 620  },
-    { lv: 7,  rate: 0.64, gold: 5600,   ore: 54,  bonusPct: 0.72,  flatAtk: 118,  flatDef: 60,  flatHp: 900  },
-    { lv: 8,  rate: 0.56, gold: 8800,   ore: 75,  bonusPct: 0.88,  flatAtk: 165,  flatDef: 84,  flatHp: 1300 },
-    { lv: 9,  rate: 0.48, gold: 13500,  ore: 102, bonusPct: 1.06,  flatAtk: 230,  flatDef: 115, flatHp: 1850 },
-    { lv: 10, rate: 0.42, gold: 21000,  ore: 140, bonusPct: 1.28,  flatAtk: 320,  flatDef: 160, flatHp: 2600 },
-    { lv: 11, rate: 0.36, gold: 32000,  ore: 190, bonusPct: 1.54,  flatAtk: 440,  flatDef: 220, flatHp: 3650 },
-    { lv: 12, rate: 0.30, gold: 48000,  ore: 255, bonusPct: 1.85,  flatAtk: 600,  flatDef: 300, flatHp: 5100 },
-    { lv: 13, rate: 0.26, gold: 72000,  ore: 340, bonusPct: 2.22,  flatAtk: 820,  flatDef: 410, flatHp: 7100 },
-    { lv: 14, rate: 0.22, gold: 108000, ore: 450, bonusPct: 2.65,  flatAtk: 1120, flatDef: 560, flatHp: 9800 },
-    { lv: 15, rate: 0.18, gold: 165000, ore: 600, bonusPct: 3.20,  flatAtk: 1550, flatDef: 780, flatHp: 13800},
+    { lv: 1,  rate: 1.00, gold: 260,    ore: 5,   bonusPct: 0.05, flatAtk: 3,   flatDef: 2,   flatHp: 24   },
+    { lv: 2,  rate: 1.00, gold: 520,    ore: 9,   bonusPct: 0.10, flatAtk: 7,   flatDef: 4,   flatHp: 54   },
+    { lv: 3,  rate: 0.94, gold: 950,    ore: 14,  bonusPct: 0.16, flatAtk: 12,  flatDef: 7,   flatHp: 95   },
+    { lv: 4,  rate: 0.86, gold: 1650,   ore: 22,  bonusPct: 0.22, flatAtk: 19,  flatDef: 11,  flatHp: 150  },
+    { lv: 5,  rate: 0.78, gold: 2800,   ore: 32,  bonusPct: 0.30, flatAtk: 29,  flatDef: 16,  flatHp: 230  },
+    { lv: 6,  rate: 0.70, gold: 4500,   ore: 46,  bonusPct: 0.38, flatAtk: 42,  flatDef: 24,  flatHp: 340  },
+    { lv: 7,  rate: 0.62, gold: 7200,   ore: 65,  bonusPct: 0.48, flatAtk: 60,  flatDef: 34,  flatHp: 490  },
+    { lv: 8,  rate: 0.54, gold: 11200,  ore: 90,  bonusPct: 0.59, flatAtk: 84,  flatDef: 48,  flatHp: 700  },
+    { lv: 9,  rate: 0.46, gold: 17500,  ore: 125, bonusPct: 0.72, flatAtk: 118, flatDef: 66,  flatHp: 990  },
+    { lv: 10, rate: 0.40, gold: 27000,  ore: 170, bonusPct: 0.87, flatAtk: 165, flatDef: 92,  flatHp: 1400 },
+    { lv: 11, rate: 0.34, gold: 41000,  ore: 230, bonusPct: 1.04, flatAtk: 230, flatDef: 128, flatHp: 1980 },
+    { lv: 12, rate: 0.28, gold: 62000,  ore: 310, bonusPct: 1.25, flatAtk: 320, flatDef: 178, flatHp: 2800 },
+    { lv: 13, rate: 0.24, gold: 94000,  ore: 420, bonusPct: 1.50, flatAtk: 445, flatDef: 248, flatHp: 3950 },
+    { lv: 14, rate: 0.20, gold: 142000, ore: 560, bonusPct: 1.80, flatAtk: 620, flatDef: 345, flatHp: 5600 },
+    { lv: 15, rate: 0.16, gold: 215000, ore: 750, bonusPct: 2.15, flatAtk: 860, flatDef: 480, flatHp: 7900 },
   ];
 
-  // 全身强化共鸣里程碑
   const ENHANCE_RESONANCE = [
-    { minLv: 5,  name: '星辉初醒 +5',  desc: '全身+5：攻击+10%，切割+120',         atkPct: 0.10, cutDmg: 120 },
-    { minLv: 7,  name: '苍雷涌动 +7',  desc: '全身+7：暴击+8%，吸血+3%，武器青光',  critRate: 0.08, lifesteal: 0.03 },
-    { minLv: 10, name: '鎏金共鸣 +10', desc: '全身+10：攻速+15%，切割+900，星环护体', atkSpd: 0.15, cutDmg: 900 },
-    { minLv: 12, name: '鸣渊破界 +12', desc: '全身+12：技能伤害+30%，暴伤+45%',      skillDmg: 0.30, critDmg: 0.45 },
-    { minLv: 15, name: '沙城至尊 +15', desc: '全身+15：全属性+35%，切割+3500，至尊金光', atkPct: 0.35, hpPct: 0.35, defPct: 0.35, cutDmg: 3500 },
+    { minLv: 5,  name: '星辉初醒 +5',  desc: '全身+5：攻击+6%，能量获取+10%',        atkPct: 0.06, energyGain: 0.10 },
+    { minLv: 7,  name: '苍雷涌动 +7',  desc: '全身+7：暴击+5%，吸血+2%，武器青光',    critRate: 0.05, lifesteal: 0.02 },
+    { minLv: 10, name: '鎏金共鸣 +10', desc: '全身+10：攻速+10%，冷却缩减+8%，星环',  atkSpd: 0.10, cdr: 0.08 },
+    { minLv: 12, name: '鸣渊破界 +12', desc: '全身+12：技能增伤+18%，暴伤+30%',       skillDmg: 0.18, critDmg: 0.30 },
+    { minLv: 15, name: '沙城至尊 +15', desc: '全身+15：全属性+22%，状态增伤+30%',     atkPct: 0.22, hpPct: 0.22, defPct: 0.22, statusDmg: 0.30 },
   ];
-
-  // 单职业全能战神技能（鸣潮视觉 × 传奇经典内核）
-  const SKILLS = [
-    {
-      id: 'halfmoon',
-      key: '1',
-      name: '半月星弧',
-      subtitle: '广域半月群攻',
-      cd: 2.4,
-      mp: 12,
-      mult: 1.55,
-      range: 145,
-      color: '#5eead4',
-      icon: '☽',
-      desc: '挥出 210° 青金星弧半月刀光，对前方扇形内所有敌人造成 155% 攻击伤害并触发双倍吸血。',
-    },
-    {
-      id: 'fire',
-      key: '2',
-      name: '烈火共鸣',
-      subtitle: '鎏金重斩爆发',
-      cd: 5.0,
-      mp: 22,
-      mult: 2.85,
-      range: 125,
-      color: '#fb923c',
-      icon: '🔥',
-      desc: '引动鎏金烈火与声痕重劈，造成 285% 爆发伤害并附加 2.5 倍刀刀切割真伤。',
-    },
-    {
-      id: 'blink',
-      key: '3',
-      name: '十步一杀',
-      subtitle: '瞬影突袭麻痹',
-      cd: 7.5,
-      mp: 26,
-      mult: 2.15,
-      range: 340,
-      color: '#38bdf8',
-      icon: '⚡',
-      desc: '化作鸣潮残影瞬移至目标身侧，爆发声痕冲击波造成 215% 范围伤害并麻痹 1.8 秒。',
-    },
-    {
-      id: 'kaitian',
-      key: '4',
-      name: '开天鸣渊斩',
-      subtitle: '共鸣解放剑气',
-      cd: 11.0,
-      mp: 40,
-      mult: 3.90,
-      range: 360,
-      color: '#f59e0b',
-      icon: '✦',
-      desc: '解放全部声痕共鸣，劈出撕裂地表的金色开天剑波，对直线大范围造成 390% 毁灭伤害与 3 倍切割！',
-    },
-    {
-      id: 'dragon',
-      key: '5',
-      name: '唤灵·苍雷青龙',
-      subtitle: '召唤神兽助战',
-      cd: 16.0,
-      mp: 35,
-      mult: 1.40,
-      range: 260,
-      color: '#2dd4bf',
-      icon: '🐉',
-      desc: '召唤/强化鸣潮苍雷青龙灵兽协同战斗（常驻陪伴），释放时触发青龙雷暴并获得 8 秒狂暴攻速与吸血光环。',
-    },
-  ];
-
-  // 比奇安全区 + 8张经典传奇地图
-  const MAPS = [
-    {
-      id: 'biqi_city',
-      index: 0,
-      name: '比奇圣城',
-      sub: '安全区 · 休整补给',
-      safe: true,
-      recLv: 1,
-      tier: 1,
-      width: 1400,
-      height: 1000,
-      theme: {
-        bg: '#10151c',
-        grid: 'rgba(217, 184, 114, 0.08)',
-        accent: '#d9b872',
-        mist: 'rgba(94, 234, 212, 0.05)',
-        tile: 'city',
-      },
-      mobs: [],
-      boss: null,
-    },
-    {
-      id: 'biqi_wild',
-      index: 1,
-      name: '比奇野外',
-      sub: '初入玛法 · 推荐 Lv.1+',
-      safe: false,
-      recLv: 1,
-      tier: 1,
-      width: 1900,
-      height: 1400,
-      maxMobs: 22,
-      bossRespawn: 45,
-      theme: {
-        bg: '#111a18',
-        grid: 'rgba(94, 234, 212, 0.06)',
-        accent: '#4ade80',
-        mist: 'rgba(52, 211, 153, 0.06)',
-        tile: 'forest',
-      },
-      mobs: [
-        { name: '钉耙猫',   hp: 150,  atk: 12,  def: 3,  exp: 24,  gold: 18, speed: 68, radius: 17, color: '#a3e635', shape: 'beast' },
-        { name: '半兽人',   hp: 240,  atk: 18,  def: 6,  exp: 36,  gold: 26, speed: 64, radius: 20, color: '#65a30d', shape: 'orc' },
-        { name: '森林雪人', hp: 340,  atk: 23,  def: 9,  exp: 52,  gold: 38, speed: 58, radius: 23, color: '#94a3b8', shape: 'golem' },
-      ],
-      boss: {
-        name: '半兽统领',
-        title: '荒野领主',
-        hp: 2600, atk: 52, def: 18, exp: 420, gold: 450, ore: 14,
-        speed: 78, radius: 34, color: '#f59e0b', shape: 'boss_orc',
-        skillName: '裂地战斧', skillCd: 6.5, skillRadius: 125, skillMult: 1.9,
-      },
-    },
-    {
-      id: 'skeleton_cave',
-      index: 2,
-      name: '骷髅洞穴',
-      sub: '阴森古墓 · 推荐 Lv.10+',
-      safe: false,
-      recLv: 10,
-      tier: 2,
-      width: 2000,
-      height: 1450,
-      maxMobs: 24,
-      bossRespawn: 55,
-      theme: {
-        bg: '#13131b',
-        grid: 'rgba(148, 163, 184, 0.07)',
-        accent: '#94a3b8',
-        mist: 'rgba(148, 163, 184, 0.07)',
-        tile: 'cave',
-      },
-      mobs: [
-        { name: '骷髅战士', hp: 640,  atk: 42,  def: 16, exp: 95,  gold: 68, speed: 74, radius: 19, color: '#cbd5e1', shape: 'skeleton' },
-        { name: '骷髅战将', hp: 920,  atk: 56,  def: 24, exp: 135, gold: 96, speed: 78, radius: 21, color: '#93c5fd', shape: 'skeleton' },
-        { name: '洞蛆斥候', hp: 780,  atk: 48,  def: 20, exp: 112, gold: 80, speed: 82, radius: 18, color: '#6ee7b7', shape: 'bug' },
-      ],
-      boss: {
-        name: '骷髅精灵王',
-        title: '白骨君主',
-        hp: 9500, atk: 135, def: 46, exp: 1450, gold: 1350, ore: 28,
-        speed: 88, radius: 36, color: '#f43f5e', shape: 'boss_skeleton',
-        skillName: '白骨旋风', skillCd: 6.0, skillRadius: 140, skillMult: 2.0,
-      },
-    },
-    {
-      id: 'zombie_mine',
-      index: 3,
-      name: '矿区僵尸洞',
-      sub: '废弃玄矿 · 推荐 Lv.20+',
-      safe: false,
-      recLv: 20,
-      tier: 3,
-      width: 2000,
-      height: 1500,
-      maxMobs: 25,
-      bossRespawn: 65,
-      theme: {
-        bg: '#10151f',
-        grid: 'rgba(56, 189, 248, 0.07)',
-        accent: '#38bdf8',
-        mist: 'rgba(56, 189, 248, 0.07)',
-        tile: 'mine',
-      },
-      mobs: [
-        { name: '腐朽僵尸', hp: 1650, atk: 96,  def: 40, exp: 230, gold: 165, speed: 62, radius: 20, color: '#64748b', shape: 'orc' },
-        { name: '雷电僵尸', hp: 2150, atk: 122, def: 48, exp: 310, gold: 220, speed: 68, radius: 21, color: '#38bdf8', shape: 'mage' },
-        { name: '矿洞魔蛛', hp: 1900, atk: 110, def: 44, exp: 270, gold: 195, speed: 82, radius: 20, color: '#818cf8', shape: 'bug' },
-      ],
-      boss: {
-        name: '尸王',
-        title: '矿渊暴君',
-        hp: 26000, atk: 295, def: 105, exp: 3600, gold: 3200, ore: 48,
-        speed: 82, radius: 38, color: '#38bdf8', shape: 'boss_golem',
-        skillName: '矿震锁链', skillCd: 5.8, skillRadius: 150, skillMult: 2.1,
-      },
-    },
-    {
-      id: 'centipede_cave',
-      index: 4,
-      name: '蜈蚣洞·死亡棺材',
-      sub: '幽暗虫巢 · 推荐 Lv.32+',
-      safe: false,
-      recLv: 32,
-      tier: 4,
-      width: 2100,
-      height: 1550,
-      maxMobs: 26,
-      bossRespawn: 75,
-      theme: {
-        bg: '#14111c',
-        grid: 'rgba(168, 85, 247, 0.07)',
-        accent: '#a855f7',
-        mist: 'rgba(168, 85, 247, 0.07)',
-        tile: 'swamp',
-      },
-      mobs: [
-        { name: '黑色恶蛆', hp: 4100, atk: 215, def: 86,  exp: 540, gold: 380, speed: 92, radius: 19, color: '#a855f7', shape: 'bug' },
-        { name: '巨型蜈蚣', hp: 5200, atk: 255, def: 104, exp: 680, gold: 470, speed: 74, radius: 23, color: '#c084fc', shape: 'bug' },
-        { name: '邪恶钳虫', hp: 6600, atk: 305, def: 128, exp: 860, gold: 610, speed: 78, radius: 25, color: '#e879f9', shape: 'golem' },
-      ],
-      boss: {
-        name: '触龙神',
-        title: '毒渊古龙',
-        hp: 72000, atk: 620, def: 225, exp: 9200, gold: 7600, ore: 82,
-        speed: 78, radius: 42, color: '#c084fc', shape: 'boss_dragon',
-        skillName: '冥毒喷吐', skillCd: 5.5, skillRadius: 165, skillMult: 2.2,
-      },
-    },
-    {
-      id: 'zuma_temple',
-      index: 5,
-      name: '祖玛寺庙',
-      sub: '黄金古殿 · 推荐 Lv.44+',
-      safe: false,
-      recLv: 44,
-      tier: 5,
-      width: 2100,
-      height: 1550,
-      maxMobs: 26,
-      bossRespawn: 85,
-      theme: {
-        bg: '#191410',
-        grid: 'rgba(217, 184, 114, 0.09)',
-        accent: '#eab308',
-        mist: 'rgba(234, 179, 8, 0.06)',
-        tile: 'temple',
-      },
-      mobs: [
-        { name: '祖玛雕像', hp: 10500, atk: 470, def: 190, exp: 1350, gold: 920,  speed: 72, radius: 22, color: '#d9b872', shape: 'golem' },
-        { name: '祖玛弓箭手', hp: 9200, atk: 540, def: 165, exp: 1420, gold: 980,  speed: 80, radius: 20, color: '#facc15', shape: 'mage' },
-        { name: '祖玛卫士', hp: 13800, atk: 610, def: 245, exp: 1800, gold: 1250, speed: 84, radius: 24, color: '#f59e0b', shape: 'orc' },
-      ],
-      boss: {
-        name: '祖玛教主',
-        title: '古殿神君',
-        hp: 185000, atk: 1280, def: 460, exp: 23000, gold: 18500, ore: 135,
-        speed: 92, radius: 44, color: '#f59e0b', shape: 'boss_king',
-        skillName: '祖玛天火', skillCd: 5.2, skillRadius: 175, skillMult: 2.3,
-      },
-    },
-    {
-      id: 'chiyue_lair',
-      index: 6,
-      name: '赤月魔穴',
-      sub: '猩红魔域 · 推荐 Lv.58+',
-      safe: false,
-      recLv: 58,
-      tier: 6,
-      width: 2200,
-      height: 1600,
-      maxMobs: 26,
-      bossRespawn: 95,
-      theme: {
-        bg: '#1c0f14',
-        grid: 'rgba(244, 63, 94, 0.09)',
-        accent: '#f43f5e',
-        mist: 'rgba(244, 63, 94, 0.08)',
-        tile: 'crimson',
-      },
-      mobs: [
-        { name: '月魔蜘蛛', hp: 25000, atk: 1050, def: 410, exp: 3200, gold: 2150, speed: 94, radius: 21, color: '#fb7185', shape: 'bug' },
-        { name: '血巨人',   hp: 34000, atk: 1260, def: 520, exp: 4200, gold: 2800, speed: 74, radius: 26, color: '#e11d48', shape: 'golem' },
-        { name: '双头金刚', hp: 41000, atk: 1450, def: 610, exp: 5100, gold: 3450, speed: 80, radius: 27, color: '#f43f5e', shape: 'orc' },
-      ],
-      boss: {
-        name: '赤月恶魔',
-        title: '血月灾厄',
-        hp: 480000, atk: 2750, def: 960, exp: 58000, gold: 44000, ore: 220,
-        speed: 74, radius: 48, color: '#f43f5e', shape: 'boss_demon',
-        skillName: '赤月地刺', skillCd: 4.8, skillRadius: 195, skillMult: 2.4,
-      },
-    },
-    {
-      id: 'molong_hall',
-      index: 7,
-      name: '魔龙殿',
-      sub: '苍雷龙域 · 推荐 Lv.74+',
-      safe: false,
-      recLv: 74,
-      tier: 7,
-      width: 2200,
-      height: 1600,
-      maxMobs: 26,
-      bossRespawn: 105,
-      theme: {
-        bg: '#0d1620',
-        grid: 'rgba(45, 212, 191, 0.09)',
-        accent: '#2dd4bf',
-        mist: 'rgba(45, 212, 191, 0.08)',
-        tile: 'thunder',
-      },
-      mobs: [
-        { name: '魔龙力士', hp: 64000, atk: 2450, def: 920,  exp: 7600,  gold: 5100, speed: 82, radius: 25, color: '#2dd4bf', shape: 'golem' },
-        { name: '魔龙战将', hp: 78000, atk: 2850, def: 1120, exp: 9200,  gold: 6200, speed: 88, radius: 26, color: '#38bdf8', shape: 'orc' },
-        { name: '魔龙巨蛾', hp: 70000, atk: 3150, def: 980,  exp: 8600,  gold: 5800, speed: 92, radius: 24, color: '#5eead4', shape: 'mage' },
-      ],
-      boss: {
-        name: '魔龙教主',
-        title: '雷渊龙王',
-        hp: 1250000, atk: 5800, def: 2050, exp: 145000, gold: 105000, ore: 360,
-        speed: 96, radius: 50, color: '#2dd4bf', shape: 'boss_dragon',
-        skillName: '苍雷龙息', skillCd: 4.6, skillRadius: 210, skillMult: 2.5,
-      },
-    },
-    {
-      id: 'sabak_secret',
-      index: 8,
-      name: '沙巴克秘境',
-      sub: '终极神域 · 推荐 Lv.90+',
-      safe: false,
-      recLv: 90,
-      tier: 8,
-      width: 2300,
-      height: 1650,
-      maxMobs: 28,
-      bossRespawn: 120,
-      theme: {
-        bg: '#171217',
-        grid: 'rgba(245, 158, 11, 0.10)',
-        accent: '#f59e0b',
-        mist: 'rgba(244, 63, 94, 0.08)',
-        tile: 'sabak',
-      },
-      mobs: [
-        { name: '赤金禁卫',   hp: 155000, atk: 5400, def: 2100, exp: 18500, gold: 12500, speed: 90, radius: 25, color: '#fbbf24', shape: 'orc' },
-        { name: '暗之星辉魔', hp: 185000, atk: 6200, def: 2400, exp: 22500, gold: 15000, speed: 92, radius: 26, color: '#f43f5e', shape: 'mage' },
-        { name: '沙城石魔皇', hp: 225000, atk: 6900, def: 2800, exp: 26500, gold: 17800, speed: 80, radius: 28, color: '#f97316', shape: 'golem' },
-      ],
-      boss: {
-        name: '沙巴克暗之龙皇',
-        title: '鸣渊至尊',
-        hp: 3400000, atk: 12500, def: 4400, exp: 380000, gold: 280000, ore: 620,
-        speed: 98, radius: 56, color: '#fbbf24', shape: 'boss_emperor',
-        skillName: '皇权灭世斩', skillCd: 4.4, skillRadius: 230, skillMult: 2.65,
-      },
-    },
-  ];
-
-  const MAP_BY_ID = {};
-  MAPS.forEach(m => { MAP_BY_ID[m.id] = m; });
-
-  // 经验需求公式（耐玩中变）
-  function expForLevel(lv) {
-    return Math.floor(140 * Math.pow(lv, 1.85) + 80 * lv);
-  }
 
   // ============================================================
-  // 暗黑4风格 · 暗金专属威能池（仅暗金装备随机携带，分解永久收录法典，可无限刻印至其他暗金装备）
+  // 暗黑4 技能集群与 12 个自由组合主动技能（带二选一机制改造分支！）
+  // ============================================================
+  const SKILL_CLUSTERS = [
+    { id: 'basic',    tier: 1, name: '第一层 · 基础技（无CD，产声痕能量）',   reqSpent: 0,  reqLv: 1,  color: '#94a3b8' },
+    { id: 'core',     tier: 2, name: '第二层 · 核心技（耗能量无CD连发）',     reqSpent: 2,  reqLv: 3,  color: '#38bdf8' },
+    { id: 'defense',  tier: 3, name: '第三层 · 防御与战吼（聚怪/机动/护盾）', reqSpent: 5,  reqLv: 8,  color: '#4ade80' },
+    { id: 'mastery',  tier: 4, name: '第四层 · 掌控与召唤（青龙/剑阵）',      reqSpent: 9,  reqLv: 14, color: '#5eead4' },
+    { id: 'ultimate', tier: 5, name: '第五层 · 终极解放（核弹级大招）',       reqSpent: 14, reqLv: 22, color: '#fbbf24' },
+    { id: 'keystone', tier: 6, name: '第六层 · 终极关键被动（三选一机制核心）', reqSpent: 19, reqLv: 30, color: '#f43f5e', exclusive: true },
+  ];
+
+  const ACTIVE_SKILLS = [
+    // --- 第 1 层：基础技（产声痕能量） ---
+    {
+      id: 'basic_slash', cluster: 'basic', tier: 1, maxRank: 5,
+      name: '裂空斩', icon: '⚔', color: '#e2e8f0',
+      category: '基础', energyDelta: +18, cd: 0, range: 90, mult: 0.92,
+      desc: '无冷却重刃顺劈，每击产出 18 点声痕能量，是连发核心技的引擎。',
+      branches: {
+        A: { name: '断筋裂伤', desc: '命中必定施加 4 秒【流血】，持续造成 65% 攻击流血伤害（可联动烈火引爆）。' },
+        B: { name: '破绽洞察', desc: '每第 3 次挥斩必定对命中目标施加 4 秒【易伤】（受到全部伤害 +30%）。' },
+      },
+    },
+    {
+      id: 'basic_spark', cluster: 'basic', tier: 1, maxRank: 5,
+      name: '苍雷刺', icon: '⚡', color: '#38bdf8',
+      category: '基础', energyDelta: +15, cd: 0, range: 185, mult: 0.78,
+      desc: '中距离苍雷光枪穿刺目标，产出 15 点声痕能量，适合游走感电流派。',
+      branches: {
+        A: { name: '感电扩散', desc: '命中后向周围 3 名敌人弹射电弧并全部施加 5 秒【感电】（暴击触发额外雷爆）。' },
+        B: { name: '蓄电迅捷', desc: '每次命中叠加 1 层迅雷（攻速 +8%，最高 5 层）并额外回复 4 点声痕能量。' },
+      },
+    },
+    {
+      id: 'basic_siphon', cluster: 'basic', tier: 1, maxRank: 5,
+      name: '嗜血劈', icon: '🩸', color: '#f43f5e',
+      category: '基础', energyDelta: +16, cd: 0, range: 95, mult: 0.85,
+      desc: '血刃横扫近身敌人并产出 16 点声痕能量，偏向站撸续航流派。',
+      branches: {
+        A: { name: '鲜血虹吸', desc: '每劈中 1 名敌人立即回复 2.2% 最大生命（劈进气氛组怪堆瞬间回满！）。' },
+        B: { name: '狂怒沸腾', desc: '自身生命低于 70% 时产能量翻倍（+32），并获得 2 秒 20% 减伤。' },
+      },
+    },
+
+    // --- 第 2 层：核心技（消耗声痕能量，无 CD 连发！） ---
+    {
+      id: 'core_whirl', cluster: 'core', tier: 2, maxRank: 5,
+      name: '半月旋风斩', icon: '☽', color: '#5eead4',
+      category: '核心', energyDelta: -26, cd: 0.35, range: 145, mult: 1.48,
+      desc: '消耗 26 能量挥出 360° 苍青半月旋风，无冷却连发清扫成群气氛组！',
+      branches: {
+        A: { name: '黑洞引力', desc: '旋风斩自动将周围 215 范围内所有小怪向身前聚拢，越转怪越密！' },
+        B: { name: '飞刃四射', desc: '每次施放向 4 个方向射出穿透青金半月飞刃，远程收割屏幕边缘敌人。' },
+      },
+    },
+    {
+      id: 'core_fire', cluster: 'core', tier: 2, maxRank: 5,
+      name: '烈火重劈', icon: '🔥', color: '#fb923c',
+      category: '核心', energyDelta: -32, cd: 0.45, range: 118, mult: 2.35,
+      desc: '消耗 32 能量倾泻鎏金烈火重斩，超高单体与小范围爆发核心技！',
+      branches: {
+        A: { name: '血炎引爆', desc: '命中带有【流血】的敌人时，立即引爆其剩余全部流血伤害×1.8并造成范围血爆！' },
+        B: { name: '熔岩裂地', desc: '重劈在地面撕开持续 3.5 秒的赤金熔岩火海，持续灼烧范围内敌人。' },
+      },
+    },
+    {
+      id: 'core_rain', cluster: 'core', tier: 2, maxRank: 5,
+      name: '雷霆剑雨', icon: '☄', color: '#60a5fa',
+      category: '核心', energyDelta: -28, cd: 0.40, range: 260, mult: 1.62,
+      desc: '消耗 28 能量在目标区域降下 5 道苍雷光剑轰炸，中远程群刷神技！',
+      branches: {
+        A: { name: '易伤轰鸣', desc: '剑雨强制施加 4 秒【易伤】，且对已【感电】目标必定触发暴击！' },
+        B: { name: '过载永动', desc: '剑雨每击杀 1 只气氛组小怪立即返还 8 点声痕能量，群怪永动轰炸！' },
+      },
+    },
+
+    // --- 第 3 层：防御与战吼 ---
+    {
+      id: 'def_blink', cluster: 'defense', tier: 3, maxRank: 5,
+      name: '十步一杀', icon: '💨', color: '#38bdf8',
+      category: '机动', energyDelta: +12, cd: 7.5, range: 320, mult: 1.75,
+      desc: '化作鸣潮残影瞬移至目标身侧造成范围打击与麻痹，并回复 12 能量。',
+      branches: {
+        A: { name: '暗杀重置', desc: '十步一杀击杀任意敌人立即缩减 75% 冷却并额外回复 25 声痕能量！' },
+        B: { name: '寒霜禁锢', desc: '落点爆发冰霜脉冲冻结周围敌人 2.2 秒，并强制附加 4 秒【易伤】。' },
+      },
+    },
+    {
+      id: 'def_shout', cluster: 'defense', tier: 3, maxRank: 5,
+      name: '霸王聚怪吼', icon: '🛡', color: '#4ade80',
+      category: '防御', energyDelta: +22, cd: 9.0, range: 280, mult: 0.70,
+      desc: '震天战吼将 280 范围内所有怪物强行拉至身前，并回复 22 声痕能量！',
+      branches: {
+        A: { name: '破甲战意', desc: '被聚拢的敌人全部陷入 5 秒【易伤】，且 5 秒内你自身攻击力 +25%。' },
+        B: { name: '铁壁圣盾', desc: '立即获得 38% 最大生命的鎏金护盾，并解除冰冻/禁锢且 4 秒霸体免控！' },
+      },
+    },
+
+    // --- 第 4 层：掌控与召唤 ---
+    {
+      id: 'mast_dragon', cluster: 'mastery', tier: 4, maxRank: 5,
+      name: '唤灵·苍雷青龙', icon: '🐉', color: '#2dd4bf',
+      category: '召唤', energyDelta: +15, cd: 14.0, range: 240, mult: 1.45,
+      desc: '装配即常驻召唤苍雷青龙助战；主动释放触发青龙雷暴与 7 秒攻速狂暴！',
+      branches: {
+        A: { name: '雷狱龙息', desc: '青龙每次攻击改为 4 目标连锁闪电，并给命中敌人施加【感电】状态。' },
+        B: { name: '护主龙魂', desc: '青龙常驻替你分摊 28% 所受伤害，主动释放时立即回复 25% 最大生命！' },
+      },
+    },
+    {
+      id: 'mast_field', cluster: 'mastery', tier: 4, maxRank: 5,
+      name: '万刃剑阵', icon: '✦', color: '#c084fc',
+      category: '掌控', energyDelta: +10, cd: 12.0, range: 175, mult: 0.75,
+      desc: '在脚下展开持续 6 秒的鸣潮星辉剑阵，每 0.45 秒自动切割范围内所有敌人。',
+      branches: {
+        A: { name: '千刃流血', desc: '剑阵每次切割均叠加【流血】且范围扩大 30%，清怪堆与叠血神技！' },
+        B: { name: '共鸣增幅', desc: '身处剑阵内时，核心技能能量消耗降低 40%，攻击速度额外 +30%！' },
+      },
+    },
+
+    // --- 第 5 层：终极技 ---
+    {
+      id: 'ult_kaitian', cluster: 'ultimate', tier: 5, maxRank: 5,
+      name: '开天鸣渊斩', icon: '⚔', color: '#fbbf24',
+      category: '终极', energyDelta: 0, cd: 18.0, range: 380, mult: 4.20,
+      desc: '解放全部声痕共鸣劈出撕裂地表的金色开天巨剑气，毁灭直线一切敌人！',
+      branches: {
+        A: { name: '处决星裂', desc: '直接击碎精英怪护盾，且对生命低于 40% 的敌人伤害翻倍！' },
+        B: { name: '余震三连', desc: '巨剑气劈出后在沿途留下星渊裂隙，0.5 秒后再次引爆 2 次高额余震！' },
+      },
+    },
+    {
+      id: 'ult_overdrive', cluster: 'ultimate', tier: 5, maxRank: 5,
+      name: '苍龙共鸣解放', icon: '☀', color: '#f59e0b',
+      category: '终极', energyDelta: +100, cd: 24.0, range: 260, mult: 1.80,
+      desc: '瞬间回满能量并进入 8 秒鸣潮「超频神化」形态，全属性与攻速暴涨！',
+      branches: {
+        A: { name: '无限怒火', desc: '超频期间声痕能量锁定满值（核心技 0 消耗无限狂甩！）且移速攻速 +45%！' },
+        B: { name: '天罚风暴', desc: '超频期间每 0.55 秒自动向周围随机敌人劈下 3 道苍穹天雷轰炸全屏！' },
+      },
+    },
+  ];
+  const ACTIVE_SKILL_MAP = {};
+  ACTIVE_SKILLS.forEach(s => { ACTIVE_SKILL_MAP[s.id] = s; });
+
+  // 第 6 层：终极关键被动（暗黑4 三选一，彻底改变构筑循环）
+  const KEYSTONES = [
+    {
+      id: 'key_bleed_boom', icon: '🩸', name: '关键被动：鲜血狂潮', color: '#f43f5e',
+      desc: '【流血爆炸流】你的【流血】可以暴击；击杀流血敌人时引发 140 范围血爆并将流血传染给所有周围怪物！',
+    },
+    {
+      id: 'key_thunder_lord', icon: '⚡', name: '关键被动：苍雷超载', color: '#38bdf8',
+      desc: '【感电减CD流】对【感电】敌人暴击时触发苍穹落雷，并立即缩减你所有冷却中技能 0.65 秒冷却！',
+    },
+    {
+      id: 'key_vuln_exec', icon: '✦', name: '关键被动：声痕破界', color: '#fbbf24',
+      desc: '【超频核心流】每累计消耗 90 点声痕能量，下一次核心技进化为「共鸣强化版」（必暴击、+60%伤害、强制施加【易伤】）！',
+    },
+  ];
+  const KEYSTONE_MAP = {};
+  KEYSTONES.forEach(k => { KEYSTONE_MAP[k.id] = k; });
+
+  // ============================================================
+  // 12 条纯机制改变型【暗金专属威能】（仅红名大 Boss 稀有掉落！）
   // ============================================================
   const ASPECTS = [
     {
-      id: 'twin_dragon',
-      name: '双龙鸣渊之威能',
-      tag: '青龙流',
-      color: '#5eead4',
-      min: 25, max: 55, unit: '%',
-      desc: v => `额外召唤第 2 条苍雷青龙永久协同作战，且所有青龙灵兽伤害提高 [${v}%]。`,
+      id: 'aspect_twin_dragon', name: '双龙交响之威能', tag: '青龙机制', color: '#5eead4',
+      min: 85, max: 145, unit: '%',
+      desc: v => `永久召唤第 2 条苍雷青龙协同；每当你施放【核心技】时，双龙立即同步向目标喷射 [${v}%] 攻击力的交叉龙息激光！`,
     },
     {
-      id: 'cyclone_halfmoon',
-      name: '星璇剑阵之威能',
-      tag: '半月流',
-      color: '#38bdf8',
-      min: 45, max: 85, unit: '%',
-      desc: v => `半月星弧进化为 360° 苍青飓风剑阵，并立即追加第 2 段旋转斩击（造成 [${v}%] 额外伤害）。`,
-    },
-    {
-      id: 'meteor_fire',
-      name: '焚天陨炎之威能',
-      tag: '烈火流',
-      color: '#fb923c',
-      min: 120, max: 220, unit: '%',
-      desc: v => `烈火共鸣命中后引爆赤金陨炎爆裂，对 170 范围内所有敌人造成 [${v}%] 攻击力的灼烧重击。`,
-    },
-    {
-      id: 'shadow_clone',
-      name: '影刃分身之威能',
-      tag: '影袭流',
-      color: '#c084fc',
+      id: 'aspect_whirl_blades', name: '剑风乱舞之威能', tag: '核心机制', color: '#38bdf8',
       min: 55, max: 95, unit: '%',
-      desc: v => `十步一杀在落点召唤 1 名鸣潮星辉残影分身（持续 5 秒），自动高速挥斩敌人（继承 [${v}%] 攻击力）。`,
+      desc: v => `施放任意【核心技】时，向四周射出 6 道穿透星辉飞剑，造成 [${v}%] 伤害并全部施加【流血】！`,
     },
     {
-      id: 'cross_kaitian',
-      name: '裂穹双斩之威能',
-      tag: '开天流',
-      color: '#fbbf24',
-      min: 15, max: 32, unit: '%',
-      desc: v => `开天鸣渊斩进化为交叉 X 型双道巨型共鸣剑气，且开天斩冷却时间缩短 [${v}%]。`,
+      id: 'aspect_bleed_detonate', name: '血爆连锁之威能', tag: '流血机制', color: '#f43f5e',
+      min: 110, max: 185, unit: '%',
+      desc: v => `暴击命中【流血】目标时立即引爆一次猩红血爆，对 145 范围内造成 [${v}%] 伤害并传染流血（每 1.2 秒至多 1 次）。`,
     },
     {
-      id: 'chain_lightning',
-      name: '九霄雷链之威能',
-      tag: '雷电特效',
-      color: '#2dd4bf',
-      min: 110, max: 195, unit: '%',
-      desc: v => `每次攻击有 32% 概率释放苍雷闪电链，在最多 5 名敌人间弹射并造成 [${v}%] 攻击力的雷霆伤害。`,
+      id: 'aspect_blink_echo', name: '三影千杀之威能', tag: '分身机制', color: '#c084fc',
+      min: 60, max: 100, unit: '%',
+      desc: v => `施放【十步一杀】或闪避时，在原地召唤 1 名持续 5 秒的鸣潮星辉分身，自动以 [${v}%] 攻击力挥砍并复制核心剑气！`,
     },
     {
-      id: 'blood_nova',
-      name: '血怒爆裂之威能',
-      tag: '嗜血流',
-      color: '#f43f5e',
-      min: 130, max: 230, unit: '%',
-      desc: v => `击杀敌人引爆猩红血爆冲击波，对周围造成 [${v}%] 攻击伤害并立即回复 6% 最大生命值。`,
+      id: 'aspect_shout_vortex', name: '引力坍缩之威能', tag: '聚怪机制', color: '#4ade80',
+      min: 4, max: 8, unit: '点',
+      desc: v => `施放【霸王聚怪吼】或【半月旋风斩】在中心生成持续 3.5 秒的声痕黑洞持续吸怪，每吸入 1 只怪回复 [${v}点] 声痕能量！`,
     },
     {
-      id: 'true_cut',
-      name: '破界切割之威能',
-      tag: '切割流',
-      color: '#f59e0b',
-      min: 150, max: 260, unit: '%',
-      desc: v => `暴击时刀刀切割真伤增幅至 [${v}%]，并附加目标当前生命 2% 的无视防御斩杀伤害。`,
+      id: 'aspect_kaitian_auto', name: '鸣渊自鸣之威能', tag: '自动大招', color: '#fbbf24',
+      min: 75, max: 120, unit: '%',
+      desc: v => `每累计消耗 110 点声痕能量，自动免费向最近敌人劈出一道 [${v}%] 威力的【开天鸣渊斩】（无需装配且不进冷却）！`,
     },
     {
-      id: 'resonance_shield',
-      name: '鎏金圣盾之威能',
-      tag: '防御特效',
-      color: '#e6b35a',
-      min: 22, max: 42, unit: '%',
-      desc: v => `每 8 秒生成一层吸收 [${v}%] 最大生命的鎏金声痕护盾，护盾存续期间攻击力提升 25%。`,
+      id: 'aspect_chain_arc', name: '九霄连锁之威能', tag: '感电机制', color: '#2dd4bf',
+      min: 80, max: 145, unit: '%',
+      desc: v => `命中【感电】敌人时触发 5 连跳苍雷闪电链（造成 [${v}%] 雷伤），每次触发使全体技能冷却缩短 0.35 秒！`,
     },
     {
-      id: 'gale_fury',
-      name: '狂雷疾风之威能',
-      tag: '攻速流',
-      color: '#4ade80',
-      min: 3, max: 6, unit: '%',
-      desc: v => `每次命中叠加「疾风」层数（最高 10 层，持续 5 秒），每层提供 [${v}%] 攻击速度与 2% 暴击率。`,
+      id: 'aspect_rain_meteor', name: '陨星天降之威能', tag: '陨石机制', color: '#fb923c',
+      min: 125, max: 210, unit: '%',
+      desc: v => `每 3 次施放【核心技】，在目标头顶额外召唤一颗赤金陨石砸下，造成 [${v}%] 大范围灼烧重击并眩晕敌人 1.4 秒！`,
     },
     {
-      id: 'sky_thunder',
-      name: '天降雷罚之威能',
-      tag: '技能联动',
-      color: '#60a5fa',
-      min: 145, max: 250, unit: '%',
-      desc: v => `施放任意主动技能时，在目标区域降下苍穹天雷，造成 [${v}%] 范围雷暴并麻痹敌人 0.8 秒。`,
+      id: 'aspect_field_follow', name: '随身剑域之威能', tag: '领域机制', color: '#a855f7',
+      min: 15, max: 28, unit: '%',
+      desc: v => `你的【万刃剑阵】化作随角色移动的护体剑域，存在期间为你提供 [${v}%] 伤害减免并持续切割近身怪群！`,
     },
     {
-      id: 'fortune_hunter',
-      name: '至尊寻宝之威能',
-      tag: '打宝专属',
-      color: '#fde047',
-      min: 35, max: 75, unit: '%',
-      desc: v => `极品与暗金装备爆率额外提升 [${v}%]，且击杀精英或领主时立即缩减全部技能冷却 25%。`,
+      id: 'aspect_kill_frenzy', name: '割草狂欢之威能', tag: '连杀机制', color: '#fde047',
+      min: 110, max: 185, unit: '%',
+      desc: v => `连杀每累计满 12 斩，自动以自身为中心引爆全屏星辉震荡波（造成 [${v}%] 范围伤害）并瞬间回满声痕能量！`,
+    },
+    {
+      id: 'aspect_shield_nova', name: '圣盾反震之威能', tag: '护盾机制', color: '#e6b35a',
+      min: 24, max: 40, unit: '%',
+      desc: v => `每 8 秒生成 [${v}%] 最大生命的鎏金护盾（免疫冰冻与禁锢）；护盾破碎或刷新时震退周围敌人并施加【易伤】！`,
+    },
+    {
+      id: 'aspect_overdrive_cd', name: '超频永动之威能', tag: '终极机制', color: '#60a5fa',
+      min: 35, max: 60, unit: '%',
+      desc: v => `每次击杀【词缀精英怪】立即返还终极技 [${v}%] 冷却时间；施放终极技时自动聚拢全屏怪物并施加【易伤】！`,
     },
   ];
   const ASPECT_MAP = {};
   ASPECTS.forEach(a => { ASPECT_MAP[a.id] = a; });
 
-  // 经典传奇特戒 / 装备专属被动效果（高阶/暗金饰品自动或随机附带）
+  // 暗黑4 风格词缀精英怪词缀池（真正可感知的机制威胁！）
+  const ELITE_AFFIXES = {
+    molten:   { id: 'molten',   name: '熔火', color: '#fb923c', desc: '死后 1.5 秒引爆高伤熔火红圈' },
+    frozen:   { id: 'frozen',   name: '冰冻', color: '#38bdf8', desc: '周期召唤冰霜脉冲圈，爆炸冻结 1.4 秒' },
+    storm:    { id: 'storm',    name: '雷暴', color: '#a855f7', desc: '周期召唤追踪雷云劈击玩家' },
+    vampiric: { id: 'vampiric', name: '吸血', color: '#f43f5e', desc: '攻击命中吸取生命恢复自身' },
+    shielded: { id: 'shielded', name: '护盾', color: '#5eead4', desc: '周期展开吸收伤害的青蓝能量盾' },
+    jailer:   { id: 'jailer',   name: '禁锢', color: '#c084fc', desc: '周期展开紫色声痕牢笼定身 1.4 秒' },
+  };
+  const ELITE_AFFIX_KEYS = Object.keys(ELITE_AFFIXES);
+
+  // 经典传奇特戒 / 装备专属效果
   const SPECIAL_EFFECTS = {
-    paralyze: { id: 'paralyze', name: '麻痹戒效', color: '#38bdf8', desc: '攻击有 14% 概率触发【麻痹】，定身敌人 1.5 秒并释放电锁特效。' },
-    protect:  { id: 'protect',  name: '护身戒效', color: '#5eead4', desc: '受击时自动消耗内力抵消 32% 伤害并弹出声痕护身波纹。' },
-    revive:   { id: 'revive',   name: '复活戒效', color: '#fbbf24', desc: '致命伤触发【浴火重生】：原地回满生命并震退周围怪物（45秒冷却）。' },
-    bloodlust:{ id: 'bloodlust',name: '嗜血神效', color: '#f43f5e', desc: '生命低于 50% 时激活血怒光环：攻击吸血翻倍、攻速提升 20%。' },
+    paralyze:  { id: 'paralyze',  name: '麻痹戒效', color: '#38bdf8', desc: '攻击有 12% 概率麻痹敌人 1.5 秒并释放电锁特效。' },
+    protect:   { id: 'protect',   name: '护身戒效', color: '#5eead4', desc: '受击时消耗 8 点声痕能量抵消 28% 伤害并弹出护身波纹。' },
+    revive:    { id: 'revive',    name: '复活戒效', color: '#fbbf24', desc: '致命伤触发【浴火重生】：原地回满生命并震退敌人（50秒冷却）。' },
+    bloodlust: { id: 'bloodlust', name: '嗜血神效', color: '#f43f5e', desc: '生命低于 45% 时激活血怒：吸血翻倍且攻击速度 +20%。' },
   };
 
-  // ============================================================
-  // 装备可视外观图鉴（武器 / 战甲披风光翼 / 头冠光环 — 自动解锁、免费幻化）
-  // ============================================================
+  // 外观幻化图鉴
   const APPEARANCES = {
     weapon: [
       { id: 'iron',      name: '青铜古刃',     tier: 1, color: '#94a3b8', trail: '#cbd5e1', desc: '初入玛法的基础铁刃' },
@@ -773,59 +479,166 @@
   };
 
   // ============================================================
-  // 暗黑4 经典多层树状技能树（5层集群 + 终极关键被动三选一）
+  // 8 张递进传奇地图（明确等级区间 + 海量气氛组怪群 + 词缀精英 + 高压红名 Boss）
   // ============================================================
-  const SKILL_TREE_TIERS = [
-    { tier: 1, name: '第一层 · 基础集群',     reqSpent: 0,  color: '#94a3b8' },
-    { tier: 2, name: '第二层 · 核心技强化',   reqSpent: 3,  color: '#38bdf8' },
-    { tier: 3, name: '第三层 · 机动与青龙',   reqSpent: 8,  color: '#5eead4' },
-    { tier: 4, name: '第四层 · 掌控与解放',   reqSpent: 14, color: '#c084fc' },
-    { tier: 5, name: '第五层 · 终极关键被动（三选一）', reqSpent: 20, color: '#fbbf24', exclusive: true },
+  const MAPS = [
+    {
+      id: 'biqi_city', index: 0, name: '比奇圣城', sub: '安全区 · 休整补给', safe: true,
+      recLv: 1, mobLv: 1, tier: 1, width: 1400, height: 1000,
+      theme: { bg: '#10151c', grid: 'rgba(217, 184, 114, 0.08)', accent: '#d9b872', tile: 'city' },
+      mobs: [], boss: null,
+    },
+    {
+      id: 'biqi_wild', index: 1, name: '比奇野外', sub: 'Lv.1 ~ 10 · 气氛组爽刷入门', safe: false,
+      recLv: 1, mobLv: 4, tier: 1, width: 2000, height: 1450,
+      fodderTarget: 46, eliteTarget: 4, eliteAffixCount: 1, bossRespawn: 50,
+      theme: { bg: '#111a18', grid: 'rgba(94, 234, 212, 0.06)', accent: '#4ade80', tile: 'forest' },
+      mobs: [
+        { name: '钉耙猫',   hp: 65,  atk: 11, def: 2, exp: 16, gold: 10, speed: 74, radius: 14, color: '#a3e635', shape: 'beast' },
+        { name: '半兽喽啰', hp: 95,  atk: 15, def: 4, exp: 22, gold: 14, speed: 68, radius: 16, color: '#65a30d', shape: 'orc' },
+        { name: '幼年雪人', hp: 120, atk: 18, def: 5, exp: 26, gold: 17, speed: 62, radius: 18, color: '#94a3b8', shape: 'golem' },
+      ],
+      eliteTpl: { name: '半兽狂战士', hp: 1350, atk: 44, def: 14, exp: 210, gold: 160, ore: 4, speed: 78, radius: 26 },
+      boss: {
+        name: '半兽统领', title: '荒野领主', lv: 10,
+        hp: 5800, atk: 78, def: 26, exp: 780, gold: 720, ore: 18,
+        speed: 82, radius: 36, color: '#f59e0b', shape: 'boss_orc',
+        skillName: '裂地战斧', skillCd: 6.0, skillRadius: 130, skillMult: 1.9,
+      },
+    },
+    {
+      id: 'skeleton_cave', index: 2, name: '骷髅洞穴', sub: 'Lv.10 ~ 20 · 白骨怪潮', safe: false,
+      recLv: 10, mobLv: 14, tier: 2, width: 2050, height: 1500,
+      fodderTarget: 50, eliteTarget: 5, eliteAffixCount: 1, bossRespawn: 60,
+      theme: { bg: '#13131b', grid: 'rgba(148, 163, 184, 0.07)', accent: '#94a3b8', tile: 'cave' },
+      mobs: [
+        { name: '骷髅杂兵', hp: 280, atk: 38, def: 14, exp: 48, gold: 28, speed: 78, radius: 15, color: '#cbd5e1', shape: 'skeleton' },
+        { name: '骨矛斥候', hp: 340, atk: 45, def: 18, exp: 58, gold: 34, speed: 82, radius: 16, color: '#93c5fd', shape: 'skeleton' },
+        { name: '洞穴幼蛆', hp: 250, atk: 34, def: 12, exp: 44, gold: 25, speed: 86, radius: 14, color: '#6ee7b7', shape: 'bug' },
+      ],
+      eliteTpl: { name: '白骨重甲卫', hp: 4600, atk: 125, def: 46, exp: 640, gold: 460, ore: 8, speed: 82, radius: 27 },
+      boss: {
+        name: '骷髅精灵王', title: '白骨君主', lv: 20,
+        hp: 21000, atk: 215, def: 78, exp: 2600, gold: 2100, ore: 34,
+        speed: 90, radius: 38, color: '#f43f5e', shape: 'boss_skeleton',
+        skillName: '白骨旋风', skillCd: 5.5, skillRadius: 145, skillMult: 2.0,
+      },
+    },
+    {
+      id: 'zombie_mine', index: 3, name: '矿区僵尸洞', sub: 'Lv.20 ~ 32 · 雷电尸潮', safe: false,
+      recLv: 20, mobLv: 25, tier: 3, width: 2100, height: 1500,
+      fodderTarget: 52, eliteTarget: 5, eliteAffixCount: 1, bossRespawn: 70,
+      theme: { bg: '#10151f', grid: 'rgba(56, 189, 248, 0.07)', accent: '#38bdf8', tile: 'mine' },
+      mobs: [
+        { name: '腐朽矿尸', hp: 760, atk: 88,  def: 36, exp: 115, gold: 66, speed: 68, radius: 16, color: '#64748b', shape: 'orc' },
+        { name: '雷电僵尸', hp: 920, atk: 108, def: 42, exp: 138, gold: 80, speed: 74, radius: 17, color: '#38bdf8', shape: 'mage' },
+        { name: '矿洞魔蛛', hp: 820, atk: 96,  def: 38, exp: 124, gold: 72, speed: 88, radius: 15, color: '#818cf8', shape: 'bug' },
+      ],
+      eliteTpl: { name: '尸魔矿主', hp: 13500, atk: 295, def: 115, exp: 1650, gold: 1180, ore: 14, speed: 84, radius: 28 },
+      boss: {
+        name: '尸王', title: '矿渊暴君', lv: 32,
+        hp: 62000, atk: 490, def: 185, exp: 6800, gold: 5200, ore: 56,
+        speed: 86, radius: 40, color: '#38bdf8', shape: 'boss_golem',
+        skillName: '矿震锁链', skillCd: 5.4, skillRadius: 155, skillMult: 2.1,
+      },
+    },
+    {
+      id: 'centipede_cave', index: 4, name: '蜈蚣洞·死亡棺材', sub: 'Lv.32 ~ 44 · 剧毒虫海', safe: false,
+      recLv: 32, mobLv: 37, tier: 4, width: 2150, height: 1550,
+      fodderTarget: 56, eliteTarget: 5, eliteAffixCount: 2, bossRespawn: 80,
+      theme: { bg: '#14111c', grid: 'rgba(168, 85, 247, 0.07)', accent: '#a855f7', tile: 'swamp' },
+      mobs: [
+        { name: '黑色恶蛆', hp: 1850, atk: 195, def: 82,  exp: 260, gold: 145, speed: 96, radius: 15, color: '#a855f7', shape: 'bug' },
+        { name: '毒牙蜈蚣', hp: 2350, atk: 235, def: 98,  exp: 320, gold: 180, speed: 80, radius: 18, color: '#c084fc', shape: 'bug' },
+        { name: '跳跳蜂群', hp: 2100, atk: 218, def: 90,  exp: 290, gold: 165, speed: 92, radius: 16, color: '#e879f9', shape: 'bug' },
+      ],
+      eliteTpl: { name: '邪恶钳虫统领', hp: 36000, atk: 640, def: 260, exp: 4200, gold: 2800, ore: 24, speed: 86, radius: 30 },
+      boss: {
+        name: '触龙神', title: '毒渊古龙', lv: 44,
+        hp: 175000, atk: 1080, def: 410, exp: 17500, gold: 12800, ore: 95,
+        speed: 82, radius: 44, color: '#c084fc', shape: 'boss_dragon',
+        skillName: '冥毒喷吐', skillCd: 5.2, skillRadius: 170, skillMult: 2.2,
+      },
+    },
+    {
+      id: 'zuma_temple', index: 5, name: '祖玛寺庙', sub: 'Lv.44 ~ 56 · 黄金古殿', safe: false,
+      recLv: 44, mobLv: 49, tier: 5, width: 2150, height: 1550,
+      fodderTarget: 56, eliteTarget: 6, eliteAffixCount: 2, bossRespawn: 90,
+      theme: { bg: '#191410', grid: 'rgba(217, 184, 114, 0.09)', accent: '#eab308', tile: 'temple' },
+      mobs: [
+        { name: '祖玛雕像',   hp: 4600, atk: 430, def: 185, exp: 620, gold: 340, speed: 78, radius: 18, color: '#d9b872', shape: 'golem' },
+        { name: '祖玛弓箭手', hp: 4100, atk: 490, def: 165, exp: 640, gold: 355, speed: 84, radius: 16, color: '#facc15', shape: 'mage' },
+        { name: '契蛾祭司',   hp: 4400, atk: 460, def: 175, exp: 630, gold: 350, speed: 86, radius: 16, color: '#f59e0b', shape: 'bug' },
+      ],
+      eliteTpl: { name: '极品祖玛卫士', hp: 92000, atk: 1420, def: 580, exp: 10500, gold: 6800, ore: 40, speed: 90, radius: 31 },
+      boss: {
+        name: '祖玛教主', title: '古殿神君', lv: 56,
+        hp: 460000, atk: 2350, def: 900, exp: 44000, gold: 31000, ore: 155,
+        speed: 94, radius: 46, color: '#f59e0b', shape: 'boss_king',
+        skillName: '祖玛天火', skillCd: 5.0, skillRadius: 180, skillMult: 2.3,
+      },
+    },
+    {
+      id: 'chiyue_lair', index: 6, name: '赤月魔穴', sub: 'Lv.56 ~ 70 · 猩红蛛海', safe: false,
+      recLv: 56, mobLv: 62, tier: 6, width: 2200, height: 1600,
+      fodderTarget: 58, eliteTarget: 6, eliteAffixCount: 2, bossRespawn: 100,
+      theme: { bg: '#1c0f14', grid: 'rgba(244, 63, 94, 0.09)', accent: '#f43f5e', tile: 'crimson' },
+      mobs: [
+        { name: '月魔蜘蛛', hp: 11200, atk: 960,  def: 410, exp: 1450, gold: 780, speed: 98, radius: 17, color: '#fb7185', shape: 'bug' },
+        { name: '暴牙魔蛛', hp: 13200, atk: 1080, def: 460, exp: 1650, gold: 880, speed: 90, radius: 18, color: '#e11d48', shape: 'bug' },
+        { name: '血僵尸群', hp: 14500, atk: 1140, def: 490, exp: 1780, gold: 950, speed: 78, radius: 19, color: '#f43f5e', shape: 'orc' },
+      ],
+      eliteTpl: { name: '双头血魔将', hp: 235000, atk: 3100, def: 1260, exp: 26000, gold: 16500, ore: 66, speed: 92, radius: 33 },
+      boss: {
+        name: '赤月恶魔', title: '血月灾厄', lv: 70,
+        hp: 1220000, atk: 5100, def: 1950, exp: 112000, gold: 76000, ore: 255,
+        speed: 78, radius: 50, color: '#f43f5e', shape: 'boss_demon',
+        skillName: '赤月地刺', skillCd: 4.8, skillRadius: 200, skillMult: 2.4,
+      },
+    },
+    {
+      id: 'molong_hall', index: 7, name: '魔龙殿', sub: 'Lv.70 ~ 85 · 苍雷龙域', safe: false,
+      recLv: 70, mobLv: 76, tier: 7, width: 2250, height: 1600,
+      fodderTarget: 60, eliteTarget: 6, eliteAffixCount: 2, bossRespawn: 110,
+      theme: { bg: '#0d1620', grid: 'rgba(45, 212, 191, 0.09)', accent: '#2dd4bf', tile: 'thunder' },
+      mobs: [
+        { name: '魔龙破甲兵', hp: 28000, atk: 2150, def: 900,  exp: 3400, gold: 1800, speed: 88, radius: 19, color: '#2dd4bf', shape: 'orc' },
+        { name: '魔龙射手',   hp: 25500, atk: 2400, def: 840,  exp: 3500, gold: 1880, speed: 94, radius: 17, color: '#38bdf8', shape: 'mage' },
+        { name: '苍雷龙蛾',   hp: 31000, atk: 2300, def: 960,  exp: 3750, gold: 2020, speed: 92, radius: 18, color: '#5eead4', shape: 'bug' },
+      ],
+      eliteTpl: { name: '魔龙巨力战将', hp: 580000, atk: 6800, def: 2750, exp: 64000, gold: 39000, ore: 110, speed: 94, radius: 34 },
+      boss: {
+        name: '魔龙教主', title: '雷渊龙王', lv: 85,
+        hp: 3200000, atk: 11200, def: 4250, exp: 285000, gold: 185000, ore: 420,
+        speed: 98, radius: 52, color: '#2dd4bf', shape: 'boss_dragon',
+        skillName: '苍雷龙息', skillCd: 4.6, skillRadius: 215, skillMult: 2.5,
+      },
+    },
+    {
+      id: 'sabak_secret', index: 8, name: '沙巴克秘境', sub: 'Lv.85 ~ 100 · 终极神域', safe: false,
+      recLv: 85, mobLv: 92, tier: 8, width: 2300, height: 1650,
+      fodderTarget: 62, eliteTarget: 6, eliteAffixCount: 2, bossRespawn: 120,
+      theme: { bg: '#171217', grid: 'rgba(245, 158, 11, 0.10)', accent: '#f59e0b', tile: 'sabak' },
+      mobs: [
+        { name: '赤金禁卫',   hp: 68000, atk: 4800, def: 2050, exp: 8200, gold: 4400, speed: 92, radius: 19, color: '#fbbf24', shape: 'orc' },
+        { name: '暗之星辉魔', hp: 76000, atk: 5400, def: 2250, exp: 9100, gold: 4900, speed: 96, radius: 19, color: '#f43f5e', shape: 'mage' },
+        { name: '沙城魔傀',   hp: 84000, atk: 5100, def: 2450, exp: 9600, gold: 5200, speed: 84, radius: 21, color: '#f97316', shape: 'golem' },
+      ],
+      eliteTpl: { name: '暗之龙皇亲卫', hp: 1480000, atk: 14800, def: 6100, exp: 160000, gold: 96000, ore: 185, speed: 96, radius: 36 },
+      boss: {
+        name: '沙巴克暗之龙皇', title: '鸣渊至尊', lv: 100,
+        hp: 8600000, atk: 24500, def: 9400, exp: 720000, gold: 480000, ore: 750,
+        speed: 100, radius: 58, color: '#fbbf24', shape: 'boss_emperor',
+        skillName: '皇权灭世斩', skillCd: 4.3, skillRadius: 235, skillMult: 2.65,
+      },
+    },
   ];
+  const MAP_BY_ID = {};
+  MAPS.forEach(m => { MAP_BY_ID[m.id] = m; });
 
-  const SKILL_TREE_NODES = [
-    // Tier 1
-    { id: 'basic_atk', tier: 1, col: 0, maxRank: 5, icon: '⚔', name: '重刃精研', parents: [],
-      desc: r => `攻击力 +${r * 6}%，普攻顺劈半径扩大 +${r * 8}%。` },
-    { id: 'basic_spd', tier: 1, col: 1, maxRank: 5, icon: '⚡', name: '迅影连斩', parents: [],
-      desc: r => `攻击速度 +${r * 5}%，移动速度 +${r * 3}%。` },
-    { id: 'basic_hp',  tier: 1, col: 2, maxRank: 5, icon: '🛡', name: '苍穹体魄', parents: [],
-      desc: r => `生命上限 +${r * 8}%，防御力 +${r * 6}%。` },
-
-    // Tier 2
-    { id: 'core_halfmoon', tier: 2, col: 0, maxRank: 3, icon: '☽', name: '半月星璇', parents: ['basic_atk', 'basic_spd'],
-      desc: r => `半月星弧伤害 +${r * 22}%，挥砍范围 +${r * 12}%。` },
-    { id: 'core_fire',     tier: 2, col: 1, maxRank: 3, icon: '🔥', name: '烈火焚心', parents: ['basic_atk'],
-      desc: r => `烈火共鸣伤害 +${r * 25}%，额外暴击率 +${r * 10}%。` },
-    { id: 'core_cut',      tier: 2, col: 2, maxRank: 3, icon: '✦', name: '破甲切割', parents: ['basic_atk', 'basic_hp'],
-      desc: r => `刀刀切割真伤 +${r * 20}%，对 Boss 额外增伤 +${r * 8}%。` },
-
-    // Tier 3
-    { id: 'util_blink',  tier: 3, col: 0, maxRank: 3, icon: '💨', name: '瞬影连闪', parents: ['core_halfmoon'],
-      desc: r => `十步一杀冷却 -${r * 12}%，麻痹延长 +${(r * 0.4).toFixed(1)} 秒，落点附带护盾。` },
-    { id: 'util_dragon', tier: 3, col: 1, maxRank: 3, icon: '🐉', name: '青龙共鸣', parents: ['core_fire'],
-      desc: r => `苍雷青龙伤害 +${r * 28}%，青龙攻击间隔缩短 ${r * 10}%。` },
-    { id: 'util_leech',  tier: 3, col: 2, maxRank: 3, icon: '🩸', name: '血脉虹吸', parents: ['core_cut'],
-      desc: r => `攻击吸血 +${(r * 2.5).toFixed(1)}%，自动回血与药剂治疗量 +${r * 15}%。` },
-
-    // Tier 4
-    { id: 'mast_kaitian', tier: 4, col: 0, maxRank: 3, icon: '☄', name: '开天碎星', parents: ['util_blink', 'util_dragon'],
-      desc: r => `开天鸣渊斩伤害 +${r * 26}%，剑气宽度 +${r * 15}%。` },
-    { id: 'mast_crit',    tier: 4, col: 1, maxRank: 3, icon: '💥', name: '致命声痕', parents: ['util_dragon'],
-      desc: r => `暴击率 +${r * 4}%，暴击伤害 +${r * 20}%。` },
-    { id: 'mast_cdr',     tier: 4, col: 2, maxRank: 3, icon: '⏱', name: '频率加速', parents: ['util_leech'],
-      desc: r => `全技能冷却缩减 +${r * 7}%，内力自然回复 +${r * 30}%。` },
-
-    // Tier 5: 终极关键被动（暗黑4经典三选一！）
-    { id: 'key_thunder', tier: 5, col: 0, maxRank: 1, icon: '⚡', name: '关键被动：苍雷主宰', parents: ['mast_kaitian'], keystone: true,
-      desc: () => `【苍雷御龙终极】青龙灵兽伤害翻倍，所有攻击与青龙雷击有 22% 概率降下 200% 苍雷天罚，周身常驻苍雷电弧！` },
-    { id: 'key_inferno', tier: 5, col: 1, maxRank: 1, icon: '🔥', name: '关键被动：赤炎霸主', parents: ['mast_crit'], keystone: true,
-      desc: () => `【赤炎霸刀终极】暴击伤害 +75%，烈火共鸣与开天鸣渊斩必定暴击，并在命中点留下持续 3 秒的赤金灼烧火海！` },
-    { id: 'key_shadow',  tier: 5, col: 2, maxRank: 1, icon: '🗡', name: '关键被动：血影修罗', parents: ['mast_cdr'], keystone: true,
-      desc: () => `【幻影嗜血终极】攻速 +35%、吸血 +10%，每第 4 次攻击自动唤出鸣潮血影残像同步挥出一道全额双倍斩击！` },
-  ];
-  const SKILL_NODE_MAP = {};
-  SKILL_TREE_NODES.forEach(n => { SKILL_NODE_MAP[n.id] = n; });
+  function expForLevel(lv) {
+    return Math.floor(180 * Math.pow(lv, 1.92) + 110 * lv);
+  }
 
   global.GAME_DATA = {
     RARITIES,
@@ -836,16 +649,19 @@
     AFFIX_POOL,
     ENHANCE_TABLE,
     ENHANCE_RESONANCE,
-    SKILLS,
+    SKILL_CLUSTERS,
+    ACTIVE_SKILLS,
+    ACTIVE_SKILL_MAP,
+    KEYSTONES,
+    KEYSTONE_MAP,
+    ASPECTS,
+    ASPECT_MAP,
+    ELITE_AFFIXES,
+    ELITE_AFFIX_KEYS,
+    SPECIAL_EFFECTS,
+    APPEARANCES,
     MAPS,
     MAP_BY_ID,
     expForLevel,
-    ASPECTS,
-    ASPECT_MAP,
-    SPECIAL_EFFECTS,
-    APPEARANCES,
-    SKILL_TREE_TIERS,
-    SKILL_TREE_NODES,
-    SKILL_NODE_MAP,
   };
 })(window);

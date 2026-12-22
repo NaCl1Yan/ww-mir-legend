@@ -1207,3 +1207,69 @@ input[type="checkbox"] {
   font-size: 11px;
   line-height: 1.4;
 }
+
+/* ============================================================
+   v3.0 暗黑4 技能树与自由配招栏样式
+   ============================================================ */
+.hotbar-picker {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 10px;
+  background: rgba(10, 14, 22, 0.9);
+  border: 1px solid var(--border-gold);
+}
+.hb-slot-card {
+  padding: 7px 6px;
+  text-align: center;
+  background: rgba(18, 26, 40, 0.9);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  clip-path: var(--cut-sm);
+  transition: all 0.14s;
+}
+.hb-slot-card.picking {
+  border-color: var(--teal);
+  box-shadow: 0 0 14px rgba(94, 234, 212, 0.35);
+  background: rgba(94, 234, 212, 0.14);
+}
+.branch-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin-top: 6px;
+}
+.branch-btn {
+  padding: 5px 6px;
+  font-size: 10px;
+  line-height: 1.35;
+  text-align: left;
+  background: rgba(8, 12, 18, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--text-sub);
+  cursor: pointer;
+  clip-path: var(--cut-sm);
+}
+.branch-btn:hover { border-color: var(--teal); color: #fff; }
+.branch-btn.active {
+  border-color: var(--teal);
+  background: rgba(94, 234, 212, 0.16);
+  color: #e2e8f0;
+}
+.skill-slot.no-energy {
+  opacity: 0.48;
+}
+.skill-slot.empty-slot {
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.22);
+  opacity: 0.7;
+}
+.sk-cost {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  z-index: 2;
+  font-size: 9px;
+  font-weight: 700;
+}

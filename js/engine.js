@@ -1,6 +1,6 @@
 // ============================================================
-// 鸣潮·传奇：苍雷霸业 v2.0 — 核心游戏引擎
-// （暗金装备 + 暗黑4威能法典刻印 + 5层暗黑4技能树 + 装备外观幻化 + 传奇特戒特效）
+// 鸣潮·传奇：苍雷霸业 v3.0 — 暗黑4深度重构核心引擎
+// （声痕能量循环 / 12主动技自由装配+二选一机制分支 / 三层怪群生态 / 等级差压制 / Boss专属暗金保底）
 // ============================================================
 (function (global) {
   'use strict';
@@ -8,23 +8,16 @@
   const D = global.GAME_DATA;
   const SFX = global.SoundEngine;
   const SAVE_KEY = 'ww_mir_legend_save_v1';
+  const BACKUP_KEY = 'ww_mir_legend_save_v2_backup';
 
   let uidCounter = 1;
   function nextId(prefix = 'id') {
     return prefix + '_' + Date.now().toString(36) + '_' + (uidCounter++);
   }
-  function rand(min, max) {
-    return min + Math.random() * (max - min);
-  }
-  function randInt(min, max) {
-    return Math.floor(rand(min, max + 1));
-  }
-  function clamp(v, lo, hi) {
-    return v < lo ? lo : (v > hi ? hi : v);
-  }
-  function dist(ax, ay, bx, by) {
-    return Math.hypot(bx - ax, by - ay);
-  }
+  function rand(min, max) { return min + Math.random() * (max - min); }
+  function randInt(min, max) { return Math.floor(rand(min, max + 1)); }
+  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+  function dist(ax, ay, bx, by) { return Math.hypot(bx - ax, by - ay); }
 
   function tierToVisual(slot, tier) {
     if (slot === 'weapon') {
@@ -56,9 +49,7 @@
     }
 
     emit(type, payload) {
-      if (typeof this.onEvent === 'function') {
-        this.onEvent(type, payload);
-      }
+      if (typeof this.onEvent === 'function') this.onEvent(type, payload);
     }
 
     resetState() {
@@ -70,21 +61,33 @@
         name: '漂泊战神',
         lv: 1,
         exp: 0,
-        gold: 500,
-        ore: 20,
+        gold: 300,
+        ore: 12,
         x: 950,
-        y: 700,
+        y: 720,
         vx: 0,
         vy: 0,
         facing: 0,
-        hp: 360,
-        mp: 160,
+        hp: 260,
+        energy: 40, // 声痕能量 (0~100)
         shield: 0,
         shieldCd: 0,
         reviveCd: 0,
-        galeStacks: 0,
-        galeTimer: 0,
-        hitCounter: 0,
+        freezeTimer: 0,
+        rootTimer: 0,
+        unstoppableTimer: 0,
+        shoutBuffTimer: 0,
+        overdriveTimer: 0,
+        overdriveTick: 0,
+        sparkStacks: 0,
+        sparkTimer: 0,
+        siphonBuffTimer: 0,
+        basicHitCount: 0,
+        coreCastCount: 0,
+        energySpentForAuto: 0,
+        energySpentForKey: 0,
+        empoweredNextCore: false,
+        bleedDetonateCd: 0,
         atkCd: 0,
         dashCd: 0,
         potionCd: 0,
@@ -96,11 +99,18 @@
         targetId: null,
         moveTarget: null,
         kills: 0,
+        eliteKills: 0,
         bossKills: 0,
-        skillCds: { halfmoon: 0, fire: 0, blink: 0, kaitian: 0, dragon: 0 },
+        bossPity: 0, // Boss 暗金隐形保底计数
+        skillCds: {},
       };
 
-      // 装备穿戴 & 部位强化（无损继承）
+      // 连杀割草气氛计数器
+      this.comboCount = 0;
+      this.comboTimer = 0;
+      this.comboMilestone = 0;
+
+      // 装备与部位强化
       this.equipped = {};
       this.slotEnhance = {};
       D.SLOTS.forEach(s => {
@@ -108,23 +118,27 @@
         this.slotEnhance[s.key] = { lv: 0, blessing: 0 };
       });
 
-      // 暗黑4 技能树加点
+      // 暗黑4 主动技能树（Lv.1 默认解锁【裂空斩】并装备在 1 号槽位，再额外给 1 点初始自由技能点）
       this.skillRanks = {};
-      D.SKILL_TREE_NODES.forEach(n => { this.skillRanks[n.id] = 0; });
+      this.skillBranches = {}; // skillId -> 'A' | 'B' | null (消耗1点解锁，之后可免费切A/B)
+      D.ACTIVE_SKILLS.forEach(s => {
+        this.skillRanks[s.id] = 0;
+        this.skillBranches[s.id] = null;
+      });
+      this.skillRanks.basic_slash = 1;
+      this.keystone = null; // 第6层终极关键被动（三选一）
 
-      // 暗黑4 暗金威能法典（aspectId -> 历史最高 Roll 值）
+      // 5 格自由组合主动技能栏
+      this.hotbar = ['basic_slash', null, null, null, null];
+
+      // 暗金威能法典
       this.codex = {};
 
-      // 外观幻化衣橱（'auto' = 跟随当前穿戴装备）
+      // 外观幻化衣橱
       this.transmog = { weapon: 'auto', armor: 'auto', helmet: 'auto' };
-      this.unlockedAppearances = {
-        weapon: ['iron'],
-        armor: ['novice'],
-        helmet: ['none'],
-      };
+      this.unlockedAppearances = { weapon: ['iron'], armor: ['novice'], helmet: ['none'] };
 
-      // 初始赠礼
-      this.equipped.weapon = this.generateItem(1, 1, 'weapon');
+      this.equipped.weapon = this.generateItem(1, 0, 'weapon');
       this.equipped.armor = this.generateItem(1, 0, 'armor');
 
       this.bag = [];
@@ -135,15 +149,12 @@
       this.unlockedMapIdx = 1;
 
       this.bossTimers = {};
-      D.MAPS.forEach(m => {
-        if (!m.safe) this.bossTimers[m.id] = 8;
-      });
+      D.MAPS.forEach(m => { if (!m.safe) this.bossTimers[m.id] = 22; });
 
       this.auto = {
         enabled: true,
         useSkills: true,
-        autoPotionHp: 0.65,
-        autoPotionMp: 0.35,
+        autoPotionHp: 0.60,
         autoPickup: true,
         autoEquipBetter: false,
         autoSalvageBelow: 1,
@@ -158,37 +169,65 @@
       this.floatTexts = [];
       this.afterimages = [];
       this.ambientParticles = [];
-      this.clones = [];       // 影刃分身威能召唤的鸣潮星辉分身
-      this.groundZones = [];  // 灼烧火海等地面持续区域
+      this.clones = [];
+      this.groundZones = [];  // 熔岩火海 / 万刃剑阵 / 声痕黑洞
+      this.hazards = [];      // 精英怪熔火自爆 / 冰冻脉冲 / 雷暴预警
+      this.projectiles = [];  // 穿透飞剑 / 陨石等飞行特效实体
+      this.pendingAftershocks = []; // 开天余震延迟队列
       this.logs = [];
       this.announcements = [];
 
-      // 苍雷青龙主灵兽 & 副灵兽（双龙威能激活）
-      this.dragon = { active: true, x: this.player.x - 55, y: this.player.y - 35, angle: 0, atkCd: 0, trail: [] };
+      // 苍雷青龙（仅当装配【唤灵·苍雷青龙】或激活双龙威能时出战！）
+      this.dragon = { active: false, x: this.player.x - 55, y: this.player.y - 35, angle: 0, atkCd: 0, trail: [] };
       this.dragon2 = { active: false, x: this.player.x + 55, y: this.player.y - 35, angle: 0, atkCd: 0, trail: [] };
 
       this.recalcStats(true);
       this.enterMap(this.currentMapId, true);
-      this.addLog('欢迎来到《鸣潮·传奇：苍雷霸业》v2.0！新增暗金威能法典、暗黑4技能树与神兵幻化外观！', '#e6b35a');
+      this.addLog('欢迎来到《鸣潮·传奇》v3.0 暗黑重构版！升级在技能树解锁 12 大技能并自由配招，暗金装备仅由红名领主稀有掉落！', '#e6b35a');
     }
 
     // ========================================================
-    // 技能树、暗金威能、特戒特效与外观查询辅助
+    // 等级差软压制公式（彻底杜绝提前几十级乱杀新图）
     // ========================================================
-    getNodeRank(id) {
-      return (this.skillRanks && this.skillRanks[id]) || 0;
+    getLevelPenalty(mobLv) {
+      const diff = (mobLv || 1) - this.player.lv;
+      if (diff <= 5) return { diff, dmgDealtMult: 1.0, dmgTakenMult: 1.0, suppressed: false, reductionPct: 0 };
+      const excess = diff - 5;
+      const dmgDealtMult = Math.max(0.08, Math.pow(0.80, excess));
+      const dmgTakenMult = 1 + excess * 0.18;
+      return {
+        diff,
+        dmgDealtMult,
+        dmgTakenMult,
+        suppressed: true,
+        reductionPct: Math.round((1 - dmgDealtMult) * 100),
+      };
     }
+
+    getCurrentMapPenalty() {
+      const map = D.MAP_BY_ID[this.currentMapId];
+      if (!map || map.safe) return { suppressed: false, reductionPct: 0, diff: 0 };
+      return this.getLevelPenalty(map.mobLv);
+    }
+
+    // ========================================================
+    // 暗黑4 技能树系统（逐层解锁 + 二选一机制改造 + 自由装进 5 格技能栏）
+    // ========================================================
+    getSkillRank(id) { return (this.skillRanks && this.skillRanks[id]) || 0; }
+    getSkillBranch(id) { return (this.skillBranches && this.skillBranches[id]) || null; }
 
     getTotalSkillPoints() {
-      // Lv.1 自带 1 点技能点，之后每升 1 级 +1 点
-      return Math.max(1, this.player.lv);
+      // Lv.1 自带 2 点（裂空斩占1点 + 1点自由点），每升 1 级 +1 点
+      return this.player.lv + 1;
     }
 
     getSpentSkillPoints() {
       let sum = 0;
-      for (const n of D.SKILL_TREE_NODES) {
-        sum += this.getNodeRank(n.id);
+      for (const s of D.ACTIVE_SKILLS) {
+        sum += this.getSkillRank(s.id);
+        if (this.getSkillBranch(s.id)) sum += 1;
       }
+      if (this.keystone) sum += 1;
       return sum;
     }
 
@@ -198,74 +237,144 @@
 
     getTierSpentBefore(tier) {
       let sum = 0;
-      for (const n of D.SKILL_TREE_NODES) {
-        if (n.tier < tier) sum += this.getNodeRank(n.id);
+      for (const s of D.ACTIVE_SKILLS) {
+        if (s.tier < tier) {
+          sum += this.getSkillRank(s.id);
+          if (this.getSkillBranch(s.id)) sum += 1;
+        }
       }
       return sum;
     }
 
-    canUpgradeSkillNode(nodeId) {
-      const node = D.SKILL_NODE_MAP[nodeId];
-      if (!node) return { ok: false, reason: '节点不存在' };
+    isClusterUnlocked(tier) {
+      const c = D.SKILL_CLUSTERS.find(x => x.tier === tier);
+      if (!c) return false;
+      return this.player.lv >= c.reqLv && this.getTierSpentBefore(tier) >= c.reqSpent;
+    }
+
+    canUpgradeActiveSkill(skillId) {
+      const sk = D.ACTIVE_SKILL_MAP[skillId];
+      if (!sk) return { ok: false, reason: '无效技能' };
       if (this.getAvailableSkillPoints() <= 0) return { ok: false, reason: '剩余技能点不足' };
-      const cur = this.getNodeRank(nodeId);
-      if (cur >= node.maxRank) return { ok: false, reason: '已满级' };
-
-      const tierCfg = D.SKILL_TREE_TIERS.find(t => t.tier === node.tier);
-      const spentBefore = this.getTierSpentBefore(node.tier);
-      if (tierCfg && spentBefore < tierCfg.reqSpent) {
-        return { ok: false, reason: `需在前置层级投入至少 ${tierCfg.reqSpent} 点（当前 ${spentBefore}）` };
-      }
-
-      // 互斥关键被动检查（第5层三选一）
-      if (node.keystone) {
-        const otherKey = D.SKILL_TREE_NODES.find(n => n.keystone && n.id !== nodeId && this.getNodeRank(n.id) > 0);
-        if (otherKey) {
-          return { ok: false, reason: `终极关键被动仅限三选一（已选：${otherKey.name}）` };
-        }
-      }
+      const cur = this.getSkillRank(skillId);
+      if (cur >= sk.maxRank) return { ok: false, reason: '已达最高等级' };
+      const cluster = D.SKILL_CLUSTERS.find(c => c.tier === sk.tier);
+      if (this.player.lv < cluster.reqLv) return { ok: false, reason: `需要角色达到 Lv.${cluster.reqLv}` };
+      const spent = this.getTierSpentBefore(sk.tier);
+      if (spent < cluster.reqSpent) return { ok: false, reason: `需在前置层投入 ${cluster.reqSpent} 点（当前 ${spent}）` };
       return { ok: true };
     }
 
-    upgradeSkillNode(nodeId) {
-      const chk = this.canUpgradeSkillNode(nodeId);
-      if (!chk.ok) {
-        this.addLog(chk.reason, '#f87171');
-        return false;
+    upgradeActiveSkill(skillId) {
+      const chk = this.canUpgradeActiveSkill(skillId);
+      if (!chk.ok) { this.addLog(chk.reason, '#f87171'); return false; }
+      const wasZero = this.getSkillRank(skillId) === 0;
+      this.skillRanks[skillId] = this.getSkillRank(skillId) + 1;
+
+      // 首次解锁新技能时，如果技能栏有空位自动装入！
+      if (wasZero && !this.hotbar.includes(skillId)) {
+        const emptyIdx = this.hotbar.indexOf(null);
+        if (emptyIdx !== -1) this.hotbar[emptyIdx] = skillId;
       }
-      this.skillRanks[nodeId] = this.getNodeRank(nodeId) + 1;
+
       this.recalcStats(false);
       SFX.playEnhance(true);
-      const node = D.SKILL_NODE_MAP[nodeId];
-      this.addLog(`✦ 技能树突破：【${node.name}】提升至 ${this.skillRanks[nodeId]}/${node.maxRank} 级！`, '#5eead4');
+      const sk = D.ACTIVE_SKILL_MAP[skillId];
+      this.addLog(`✦ 解锁/强化技能：【${sk.name}】Lv.${this.skillRanks[skillId]}/${sk.maxRank}`, sk.color);
+      this.emit('skillTreeChanged');
+      return true;
+    }
+
+    selectSkillBranch(skillId, branchKey) {
+      if (branchKey !== 'A' && branchKey !== 'B') return false;
+      const sk = D.ACTIVE_SKILL_MAP[skillId];
+      if (!sk) return false;
+      if (this.getSkillRank(skillId) <= 0) {
+        this.addLog(`请先投入 1 点解锁【${sk.name}】！`, '#f87171');
+        return false;
+      }
+      const cur = this.getSkillBranch(skillId);
+      if (cur === branchKey) return true;
+      if (!cur) {
+        // 首次开启机制分支消耗 1 技能点；开启后可在 A / B 之间免费自由切换！
+        if (this.getAvailableSkillPoints() <= 0) {
+          this.addLog('需要 1 点技能点开启该技能的机制改造分支！', '#f87171');
+          return false;
+        }
+      }
+      this.skillBranches[skillId] = branchKey;
+      this.recalcStats(false);
+      SFX.playEnhance(true);
+      this.addLog(`✦ 机制改造激活：【${sk.name}】→「${sk.branches[branchKey].name}」！`, '#5eead4');
+      this.emit('skillTreeChanged');
+      return true;
+    }
+
+    selectKeystone(keyId) {
+      const k = D.KEYSTONE_MAP[keyId];
+      if (!k) return false;
+      if (!this.isClusterUnlocked(6)) {
+        this.addLog('第 6 层终极关键被动需要 Lv.30 且前置投入 19 点技能点！', '#f87171');
+        return false;
+      }
+      if (this.keystone === keyId) return true;
+      if (!this.keystone && this.getAvailableSkillPoints() <= 0) {
+        this.addLog('需要 1 点技能点激活终极关键被动！', '#f87171');
+        return false;
+      }
+      this.keystone = keyId;
+      this.recalcStats(false);
+      SFX.playEnhance(true);
+      this.addLog(`♛ 终极关键被动激活：【${k.name}】！`, k.color);
+      this.emit('skillTreeChanged');
+      return true;
+    }
+
+    equipSkillToHotbar(skillId, slotIdx) {
+      if (slotIdx < 0 || slotIdx > 4) return false;
+      if (skillId !== null && this.getSkillRank(skillId) <= 0) {
+        this.addLog('请先在技能树解锁该技能再装配！', '#f87171');
+        return false;
+      }
+      // 如果该技能已在别的槽位，交换位置
+      const existing = this.hotbar.indexOf(skillId);
+      if (existing !== -1 && skillId !== null) {
+        const prev = this.hotbar[slotIdx];
+        this.hotbar[slotIdx] = skillId;
+        this.hotbar[existing] = prev;
+      } else {
+        this.hotbar[slotIdx] = skillId;
+      }
+      this.recalcStats(false);
+      SFX.playPickup();
       this.emit('skillTreeChanged');
       return true;
     }
 
     resetSkillTree() {
-      if (this.getSpentSkillPoints() === 0) return false;
-      D.SKILL_TREE_NODES.forEach(n => { this.skillRanks[n.id] = 0; });
+      D.ACTIVE_SKILLS.forEach(s => {
+        this.skillRanks[s.id] = 0;
+        this.skillBranches[s.id] = null;
+      });
+      this.skillRanks.basic_slash = 1;
+      this.keystone = null;
+      this.hotbar = ['basic_slash', null, null, null, null];
       this.recalcStats(false);
       SFX.playPickup();
-      this.addLog('✦ 已免费重置全部技能点，可自由构筑全新流派！', '#fbbf24');
+      this.addLog('✦ 已免费重置全部技能点，保留基础技【裂空斩】！', '#fbbf24');
       this.emit('skillTreeChanged');
       return true;
     }
 
-    // 获取当前穿戴暗金装中生效的威能数值（同名取最高 Roll，0 表示未激活）
-    getAspectVal(aspectId) {
-      return (this.activeAspects && this.activeAspects[aspectId]) || 0;
-    }
-
-    hasSpecialEffect(effId) {
-      return !!(this.activeSpecials && this.activeSpecials[effId]);
-    }
+    // ========================================================
+    // 暗金威能法典、特戒与外观幻化
+    // ========================================================
+    getAspectVal(aspectId) { return (this.activeAspects && this.activeAspects[aspectId]) || 0; }
+    hasSpecialEffect(effId) { return !!(this.activeSpecials && this.activeSpecials[effId]); }
 
     unlockAppearance(category, id) {
       if (!category || !id || !this.unlockedAppearances[category]) return;
-      if (!this.unlockedAppearances[category].includes(id)) {
-        this.unlockedAppearances[category].push(id);
-      }
+      if (!this.unlockedAppearances[category].includes(id)) this.unlockedAppearances[category].push(id);
     }
 
     setTransmog(category, id) {
@@ -278,18 +387,12 @@
     }
 
     getActiveAppearance() {
-      const w = this.equipped.weapon;
-      const a = this.equipped.armor;
-      const h = this.equipped.helmet;
+      const w = this.equipped.weapon, a = this.equipped.armor, h = this.equipped.helmet;
       const weaponId = this.transmog.weapon !== 'auto' ? this.transmog.weapon : (w ? (w.visualId || tierToVisual('weapon', w.tier)) : 'iron');
       const armorId  = this.transmog.armor  !== 'auto' ? this.transmog.armor  : (a ? (a.visualId || tierToVisual('armor', a.tier)) : 'novice');
       const helmetId = this.transmog.helmet !== 'auto' ? this.transmog.helmet : (h ? (h.visualId || tierToVisual('helmet', h.tier)) : 'none');
-
       let uniqueCount = 0;
-      D.SLOTS.forEach(s => {
-        if (this.equipped[s.key] && this.equipped[s.key].rarity === 6) uniqueCount++;
-      });
-
+      D.SLOTS.forEach(s => { if (this.equipped[s.key] && this.equipped[s.key].rarity === 6) uniqueCount++; });
       return {
         weapon: D.APPEARANCES.weapon.find(x => x.id === weaponId) || D.APPEARANCES.weapon[0],
         armor:  D.APPEARANCES.armor.find(x => x.id === armorId)   || D.APPEARANCES.armor[0],
@@ -298,9 +401,6 @@
       };
     }
 
-    // ========================================================
-    // 威能法典：分解暗金收录威能 & 自由刻印至暗金装备
-    // ========================================================
     recordAspectToCodex(aspect) {
       if (!aspect || !D.ASPECT_MAP[aspect.id]) return false;
       const prev = this.codex[aspect.id] || 0;
@@ -322,13 +422,7 @@
       const idx = this.bag.findIndex(i => i.id === itemId);
       if (idx === -1) return false;
       const item = this.bag[idx];
-      if (item.rarity !== 6 || !item.aspect) {
-        this.addLog('只有【暗金】装备才能分解萃取威能！', '#f87171');
-        return false;
-      }
-      if (item.locked) {
-        item.locked = false;
-      }
+      if (item.rarity !== 6 || !item.aspect) return false;
       this.recordAspectToCodex(item.aspect);
       const val = this.salvageValue(item);
       this.player.gold += val.gold;
@@ -344,32 +438,20 @@
     imprintAspect(targetItemId, aspectId) {
       const val = this.codex[aspectId];
       const cfg = D.ASPECT_MAP[aspectId];
-      if (!val || !cfg) {
-        this.addLog('该威能尚未收录进力量法典！', '#f87171');
-        return false;
-      }
-
-      // 在已穿戴或背包中找到目标暗金装备
+      if (!val || !cfg) return false;
       let item = null;
       for (const s of D.SLOTS) {
-        if (this.equipped[s.key] && this.equipped[s.key].id === targetItemId) {
-          item = this.equipped[s.key];
-          break;
-        }
+        if (this.equipped[s.key] && this.equipped[s.key].id === targetItemId) { item = this.equipped[s.key]; break; }
       }
       if (!item) item = this.bag.find(i => i.id === targetItemId);
-      if (!item || item.rarity !== 6) {
-        this.addLog('只能将威能刻印到【暗金】品阶装备上！', '#f87171');
-        return false;
-      }
+      if (!item || item.rarity !== 6) return false;
 
       const costGold = 2500 * item.tier;
       const costOre = 20 * item.tier;
       if (this.player.gold < costGold || this.player.ore < costOre) {
-        this.addLog(`刻印材料不足！需要 ${costGold.toLocaleString()} 金币 与 ${costOre} 黑铁矿。`, '#f87171');
+        this.addLog(`刻印材料不足！需要 ${costGold.toLocaleString()} 金币与 ${costOre} 黑铁矿。`, '#f87171');
         return false;
       }
-
       this.player.gold -= costGold;
       this.player.ore -= costOre;
       item.aspect = { id: aspectId, val, imprinted: true };
@@ -384,38 +466,33 @@
     }
 
     // ========================================================
-    // 属性计算（基础 + 装备 + 词条 + 强化继承 + 套装 + 技能树 + 暗金威能 + 特戒）
+    // 收紧重平衡后的角色属性计算（强调装备、强化与 BD 机制成长）
     // ========================================================
-    recalcStats(refillHpMp = false) {
+    recalcStats(refillHp = false) {
       const p = this.player;
       const lv = p.lv;
 
-      let baseAtk = 22 + lv * 9 + Math.floor(Math.pow(lv, 1.38) * 1.6);
-      let baseDef = 10 + lv * 4 + Math.floor(Math.pow(lv, 1.28) * 0.85);
-      let baseHp  = 300 + lv * 68 + Math.floor(Math.pow(lv, 1.48) * 10);
-      let baseMp  = 140 + lv * 14;
+      let baseAtk = 14 + lv * 4.5 + Math.floor(Math.pow(lv, 1.28) * 0.85);
+      let baseDef = 6  + lv * 2.2 + Math.floor(Math.pow(lv, 1.22) * 0.45);
+      let baseHp  = 210 + lv * 38 + Math.floor(Math.pow(lv, 1.38) * 4.8);
 
-      let atkPct = 0;
-      let defPct = 0;
-      let hpPct  = 0;
-      let cutDmg = 20 + lv * 3;
-      let cutPct = 0;
-      let lifesteal = 0.04;
-      let critRate = 0.08;
-      let critDmg = 1.65;
+      let atkPct = 0, defPct = 0, hpPct = 0;
+      let cutDmg = 4 + lv;
+      let lifesteal = 0.025;
+      let critRate = 0.06;
+      let critDmg = 1.55;
       let atkSpd = 0;
-      let moveSpdPct = 0;
-      let skillDmg = 0;
       let cdr = 0;
-      let dropRate = 0;
+      let skillDmg = 0;
+      let statusDmg = 0;
+      let energyGain = 0;
       let dragonPct = 0;
       let bossDmgPct = 0;
 
       const setCounts = {};
       const activeAspects = {};
       const activeSpecials = {};
-      let minEnh = 15;
-      let totalEnh = 0;
+      let minEnh = 15, totalEnh = 0;
 
       D.SLOTS.forEach(slot => {
         const enh = this.slotEnhance[slot.key] || { lv: 0, blessing: 0 };
@@ -444,29 +521,20 @@
               else if (af.key === 'critRate') critRate += af.val;
               else if (af.key === 'critDmg') critDmg += af.val;
               else if (af.key === 'atkSpd') atkSpd += af.val;
+              else if (af.key === 'cdr') cdr += af.val;
+              else if (af.key === 'statusDmg') statusDmg += af.val;
+              else if (af.key === 'energyGain') energyGain += af.val;
               else if (af.key === 'atkPct') atkPct += af.val;
               else if (af.key === 'hpPct') hpPct += af.val;
-              else if (af.key === 'skillDmg') skillDmg += af.val;
-              else if (af.key === 'dropRate') dropRate += af.val;
             });
           }
 
           if (item.setId) setCounts[item.setId] = (setCounts[item.setId] || 0) + 1;
-
-          // 暗金威能汇聚（同名取最高数值）
-          if (item.rarity === 6 && item.aspect && item.aspect.id) {
+          if (item.rarity === 6 && item.aspect && D.ASPECT_MAP[item.aspect.id]) {
             const aid = item.aspect.id;
-            if (!activeAspects[aid] || item.aspect.val > activeAspects[aid]) {
-              activeAspects[aid] = item.aspect.val;
-            }
+            if (!activeAspects[aid] || item.aspect.val > activeAspects[aid]) activeAspects[aid] = item.aspect.val;
           }
-
-          // 特戒/装备专属效果
-          if (item.specialEffect) {
-            activeSpecials[item.specialEffect] = true;
-          }
-
-          // 自动解锁穿戴外观
+          if (item.specialEffect) activeSpecials[item.specialEffect] = true;
           if (slot.key === 'weapon' || slot.key === 'armor' || slot.key === 'helmet') {
             this.unlockAppearance(slot.key, item.visualId || tierToVisual(slot.key, item.tier));
           }
@@ -476,7 +544,6 @@
       this.activeAspects = activeAspects;
       this.activeSpecials = activeSpecials;
 
-      // 套装羁绊
       const activeSets = [];
       Object.keys(setCounts).forEach(setId => {
         const count = setCounts[setId];
@@ -490,20 +557,21 @@
             if (b.atkPct) atkPct += b.atkPct;
             if (b.defPct) defPct += b.defPct;
             if (b.hpPct) hpPct += b.hpPct;
-            if (b.cutDmg) cutDmg += b.cutDmg;
             if (b.lifesteal) lifesteal += b.lifesteal;
             if (b.critRate) critRate += b.critRate;
             if (b.critDmg) critDmg += b.critDmg;
             if (b.atkSpd) atkSpd += b.atkSpd;
+            if (b.cdr) cdr += b.cdr;
             if (b.skillDmg) skillDmg += b.skillDmg;
-            if (b.dropRate) dropRate += b.dropRate;
+            if (b.statusDmg) statusDmg += b.statusDmg;
+            if (b.energyGain) energyGain += b.energyGain;
             if (b.dragonPct) dragonPct += b.dragonPct;
+            if (b.bossDmgPct) bossDmgPct += b.bossDmgPct;
           }
         });
         activeSets.push({ id: setId, name: setCfg.name, color: setCfg.color, count, unlocked });
       });
 
-      // 全身强化共鸣
       const activeResonances = [];
       D.ENHANCE_RESONANCE.forEach(r => {
         if (minEnh >= r.minLv) {
@@ -511,128 +579,117 @@
           if (r.atkPct) atkPct += r.atkPct;
           if (r.defPct) defPct += r.defPct;
           if (r.hpPct) hpPct += r.hpPct;
-          if (r.cutDmg) cutDmg += r.cutDmg;
           if (r.lifesteal) lifesteal += r.lifesteal;
           if (r.critRate) critRate += r.critRate;
           if (r.critDmg) critDmg += r.critDmg;
           if (r.atkSpd) atkSpd += r.atkSpd;
+          if (r.cdr) cdr += r.cdr;
           if (r.skillDmg) skillDmg += r.skillDmg;
+          if (r.statusDmg) statusDmg += r.statusDmg;
+          if (r.energyGain) energyGain += r.energyGain;
         }
       });
 
-      // 暗黑4 技能树节点加成
-      atkPct     += this.getNodeRank('basic_atk') * 0.06;
-      atkSpd     += this.getNodeRank('basic_spd') * 0.05;
-      moveSpdPct += this.getNodeRank('basic_spd') * 0.03;
-      hpPct      += this.getNodeRank('basic_hp')  * 0.08;
-      defPct     += this.getNodeRank('basic_hp')  * 0.06;
-      cutPct     += this.getNodeRank('core_cut')  * 0.20;
-      bossDmgPct += this.getNodeRank('core_cut')  * 0.08;
-      dragonPct  += this.getNodeRank('util_dragon') * 0.28;
-      lifesteal  += this.getNodeRank('util_leech')  * 0.025;
-      critRate   += this.getNodeRank('mast_crit')   * 0.04;
-      critDmg    += this.getNodeRank('mast_crit')   * 0.20;
-      cdr        += this.getNodeRank('mast_cdr')    * 0.07;
-
-      // 第 5 层终极关键被动
-      if (this.getNodeRank('key_thunder') > 0) dragonPct += 1.0;
-      if (this.getNodeRank('key_inferno') > 0) critDmg += 0.75;
-      if (this.getNodeRank('key_shadow') > 0)  { atkSpd += 0.35; lifesteal += 0.10; }
-
-      // 暗金威能常驻属性加成
-      if (activeAspects.twin_dragon) dragonPct += activeAspects.twin_dragon / 100;
-      if (activeAspects.fortune_hunter) dropRate += activeAspects.fortune_hunter / 100;
-      if (activeAspects.resonance_shield && p.shield > 0) atkPct += 0.25;
-      if (activeAspects.gale_fury && p.galeStacks > 0) {
-        atkSpd += (activeAspects.gale_fury / 100) * p.galeStacks;
-        critRate += 0.02 * p.galeStacks;
+      // 实时动态战斗 Buff
+      if (p.sparkStacks > 0) atkSpd += p.sparkStacks * 0.08;
+      if (p.shoutBuffTimer > 0) atkPct += 0.25;
+      if (p.dragonBuffTimer > 0) { atkSpd += 0.22; atkPct += 0.14; }
+      if (p.overdriveTimer > 0) {
+        atkPct += 0.25;
+        atkSpd += this.getSkillBranch('ult_overdrive') === 'A' ? 0.45 : 0.25;
+      }
+      if (this.isPlayerInFieldBuff()) atkSpd += 0.30;
+      if (activeSpecials.bloodlust && this.stats && p.hp < this.stats.maxHp * 0.45) {
+        lifesteal *= 2; atkSpd += 0.20;
       }
 
-      // 嗜血神效（低血狂暴）
-      if (activeSpecials.bloodlust && this.stats && p.hp < this.stats.maxHp * 0.5) {
-        lifesteal *= 2;
-        atkSpd += 0.20;
+      // 苍雷青龙显现逻辑：装配了【唤灵·苍雷青龙】才召唤主青龙；穿戴【双龙交响威能】额外召唤双龙！
+      const hasDragonSkill = this.hotbar.includes('mast_dragon') && this.getSkillRank('mast_dragon') > 0;
+      const hasTwinAspect = !!activeAspects.aspect_twin_dragon;
+      if (this.dragon) {
+        const want1 = hasDragonSkill || hasTwinAspect;
+        if (want1 && !this.dragon.active) { this.dragon.active = true; this.dragon.x = p.x - 56; this.dragon.y = p.y - 36; this.dragon.trail = []; }
+        else if (!want1) this.dragon.active = false;
       }
-
-      // 青龙狂暴光环
-      if (p.dragonBuffTimer > 0) {
-        atkSpd += 0.25;
-        lifesteal += 0.06;
-        atkPct += 0.15;
-      }
-
-      // 双龙威能实时控制第 2 条苍雷青龙显现
       if (this.dragon2) {
-        const shouldDual = !!activeAspects.twin_dragon;
-        if (shouldDual && !this.dragon2.active) {
-          this.dragon2.active = true;
-          this.dragon2.x = p.x + 56;
-          this.dragon2.y = p.y - 36;
-          this.dragon2.trail = [];
-        } else if (!shouldDual) {
-          this.dragon2.active = false;
-        }
+        const want2 = hasTwinAspect;
+        if (want2 && !this.dragon2.active) { this.dragon2.active = true; this.dragon2.x = p.x + 56; this.dragon2.y = p.y - 36; this.dragon2.trail = []; }
+        else if (!want2) this.dragon2.active = false;
       }
 
       const finalAtk = Math.round(baseAtk * (1 + atkPct));
       const finalDef = Math.round(baseDef * (1 + defPct));
       const finalMaxHp = Math.round(baseHp * (1 + hpPct));
-      const finalMaxMp = Math.round(baseMp);
-      const finalCut = Math.round(cutDmg * (1 + cutPct));
+      critRate = clamp(critRate, 0.05, 0.90);
+      lifesteal = clamp(lifesteal, 0.015, 0.45);
+      atkSpd = clamp(atkSpd, 0, 2.2);
+      cdr = clamp(cdr, 0, 0.50);
 
-      critRate = clamp(critRate, 0.05, 0.95);
-      lifesteal = clamp(lifesteal, 0.02, 0.75);
-      atkSpd = clamp(atkSpd, 0, 2.8);
-      cdr = clamp(cdr, 0, 0.55);
+      const moveBonus = p.overdriveTimer > 0 && this.getSkillBranch('ult_overdrive') === 'A' ? 1.25 : 1.0;
 
-      const aspectBonusPower = Object.keys(activeAspects).length * 1650;
       const power = Math.round(
-        finalAtk * 4.2 +
-        finalDef * 3.1 +
-        finalMaxHp * 0.45 +
-        finalCut * 3.5 +
-        (critRate * 100) * 35 +
-        (critDmg * 100) * 12 +
-        (lifesteal * 100) * 45 +
-        (atkSpd * 100) * 28 +
-        (skillDmg * 100) * 25 +
-        aspectBonusPower
+        finalAtk * 4.2 + finalDef * 3.1 + finalMaxHp * 0.45 + cutDmg * 2.5 +
+        (critRate * 100) * 30 + (critDmg * 100) * 10 + (lifesteal * 100) * 35 +
+        (atkSpd * 100) * 24 + (cdr * 100) * 28 + Object.keys(activeAspects).length * 1400
       );
 
       this.stats = {
-        atk: finalAtk,
-        def: finalDef,
-        maxHp: finalMaxHp,
-        maxMp: finalMaxMp,
-        cutDmg: finalCut,
-        lifesteal,
-        critRate,
-        critDmg,
-        atkSpd,
-        cdr,
-        skillDmg,
-        dropRate,
-        dragonPct,
-        bossDmgPct,
-        moveSpeed: Math.round((215 + Math.min(75, atkSpd * 35)) * (1 + moveSpdPct)),
-        power,
-        minEnh,
-        totalEnh,
-        activeSets,
-        activeResonances,
+        atk: finalAtk, def: finalDef, maxHp: finalMaxHp, maxEnergy: 100,
+        cutDmg: Math.round(cutDmg), lifesteal, critRate, critDmg, atkSpd, cdr,
+        skillDmg, statusDmg, energyGain, dragonPct, bossDmgPct,
+        moveSpeed: Math.round((215 + Math.min(60, atkSpd * 30)) * moveBonus),
+        power, minEnh, totalEnh, activeSets, activeResonances,
       };
 
-      if (refillHpMp) {
-        p.hp = this.stats.maxHp;
-        p.mp = this.stats.maxMp;
-      } else {
-        p.hp = Math.min(p.hp, this.stats.maxHp);
-        p.mp = Math.min(p.mp, this.stats.maxMp);
+      if (refillHp) p.hp = this.stats.maxHp;
+      else p.hp = Math.min(p.hp, this.stats.maxHp);
+    }
+
+    isPlayerInFieldBuff() {
+      if (!this.groundZones) return false;
+      const p = this.player;
+      return this.groundZones.some(z => z.kind === 'field' && z.branch === 'B' && dist(p.x, p.y, z.x, z.y) <= z.radius);
+    }
+
+    gainEnergy(amount) {
+      if (amount <= 0) return;
+      const gain = amount * (1 + (this.stats ? this.stats.energyGain : 0));
+      this.player.energy = Math.min(100, this.player.energy + gain);
+    }
+
+    spendEnergy(cost) {
+      const p = this.player;
+      if (p.overdriveTimer > 0 && this.getSkillBranch('ult_overdrive') === 'A') return true; // 无限怒火免费释放！
+      const finalCost = this.isPlayerInFieldBuff() ? Math.round(cost * 0.6) : cost;
+      if (p.energy < finalCost) return false;
+      p.energy = Math.max(0, p.energy - finalCost);
+
+      // 关键被动【声痕破界】：累计消耗 90 能量强化下一次核心技
+      if (this.keystone === 'key_vuln_exec') {
+        p.energySpentForKey += finalCost;
+        if (p.energySpentForKey >= 90) {
+          p.energySpentForKey -= 90;
+          p.empoweredNextCore = true;
+          this.spawnFloatText(p.x, p.y - 54, '✦ 声痕破界就绪!', '#fbbf24', 13, true);
+        }
       }
+
+      // 暗金威能【鸣渊自鸣】：累计消耗 110 能量自动免费劈出开天鸣渊斩！
+      const autoKtVal = this.getAspectVal('aspect_kaitian_auto');
+      if (autoKtVal > 0) {
+        p.energySpentForAuto += finalCost;
+        if (p.energySpentForAuto >= 110) {
+          p.energySpentForAuto -= 110;
+          const tgt = this.findNearestMob(p.x, p.y, 420);
+          const ang = tgt ? Math.atan2(tgt.y - p.y, tgt.x - p.x) : p.facing;
+          this.fireKaitianBeam(ang, 3.6 * (autoKtVal / 100), '鸣渊自鸣', false);
+        }
+      }
+      return true;
     }
 
     // ========================================================
-    // 装备生成器（含第 7 阶暗金装备 + 随机暗黑4威能 + 经典传奇特戒）
+    // 装备生成（暗金严格仅由 Boss 传入 forcedRarity = 6 生成！）
     // ========================================================
     generateItem(tier, forcedRarity = null, forcedSlot = null) {
       tier = clamp(tier, 1, 8);
@@ -642,20 +699,13 @@
 
       let rarityIdx = forcedRarity;
       if (rarityIdx === null) {
-        const bonus = this.stats ? (this.stats.dropRate || 0) : 0;
+        // 普通自然随机上限为 5（神品红装），永不随机出暗金！
         const r = Math.random();
-        const uniqueChance = 0.008 * (1 + bonus);
-        const redChance    = 0.020 * (1 + bonus);
-        const orangeChance = 0.062 * (1 + bonus);
-        const purpleChance = 0.16  * (1 + bonus * 0.7);
-        const blueChance   = 0.32  * (1 + bonus * 0.4);
-        const greenChance  = 0.60;
-        if (r < uniqueChance) rarityIdx = 6;
-        else if (r < redChance) rarityIdx = 5;
-        else if (r < orangeChance) rarityIdx = 4;
-        else if (r < purpleChance) rarityIdx = 3;
-        else if (r < blueChance) rarityIdx = 2;
-        else if (r < greenChance) rarityIdx = 1;
+        if (r < 0.015) rarityIdx = 5;
+        else if (r < 0.055) rarityIdx = 4;
+        else if (r < 0.16) rarityIdx = 3;
+        else if (r < 0.34) rarityIdx = 2;
+        else if (r < 0.64) rarityIdx = 1;
         else rarityIdx = 0;
       }
       rarityIdx = clamp(rarityIdx, 0, 6);
@@ -673,69 +723,46 @@
       else if (slotKey === 'wristL' || slotKey === 'wristR') { atkW = 0.62; defW = 0.65; hpW = 0.55; }
       else if (slotKey === 'ringL' || slotKey === 'ringR') { atkW = 0.78; defW = 0.30; hpW = 0.55; }
 
-      const roll = () => rand(0.90, 1.15);
+      const roll = () => rand(0.90, 1.14);
       const atk = Math.max(0, Math.round(tCfg.atk * atkW * rar.mult * roll()));
       const def = Math.max(0, Math.round(tCfg.def * defW * rar.mult * roll()));
       const hp  = Math.max(0, Math.round(tCfg.hp  * hpW  * rar.mult * roll()));
 
-      // 词条生成
       const affixCount = randInt(rar.affixMin, rar.affixMax);
       const pool = D.AFFIX_POOL.slice();
       const affixes = [];
       for (let i = 0; i < affixCount && pool.length > 0; i++) {
         const idx = randInt(0, pool.length - 1);
         const af = pool.splice(idx, 1)[0];
-        let raw = rand(af.base[0], af.base[1]) * Math.pow(af.tierScale, tier - 1) * (0.85 + rarityIdx * 0.11);
+        let raw = rand(af.base[0], af.base[1]) * Math.pow(af.tierScale, tier - 1) * (0.85 + rarityIdx * 0.09);
         if (af.cap) raw = Math.min(af.cap, raw);
-        const val = af.key === 'cutDmg' ? Math.round(raw) : Number(raw.toFixed(4));
-        affixes.push({ key: af.key, name: af.name, val });
+        affixes.push({ key: af.key, name: af.name, val: af.key === 'cutDmg' ? Math.round(raw) : Number(raw.toFixed(4)) });
       }
 
-      // 套装印记
       let setId = null;
       if (tCfg.setId) {
-        if (rarityIdx >= 4 || (rarityIdx === 3 && Math.random() < 0.78) || (rarityIdx === 2 && Math.random() < 0.45)) {
-          setId = tCfg.setId;
-        }
+        if (rarityIdx >= 4 || (rarityIdx === 3 && Math.random() < 0.75) || (rarityIdx === 2 && Math.random() < 0.42)) setId = tCfg.setId;
       }
 
-      // 仅【暗金】装备附带随机暗黑4威能（Aspect）
       let aspect = null;
       if (rarityIdx === 6) {
         const tpl = D.ASPECTS[randInt(0, D.ASPECTS.length - 1)];
-        const val = randInt(tpl.min, tpl.max);
-        aspect = { id: tpl.id, val, imprinted: false };
+        aspect = { id: tpl.id, val: randInt(tpl.min, tpl.max), imprinted: false };
       }
 
-      // 经典传奇特戒 / 装备专属特效（戒指/项链高阶概率触发，暗金饰品必带）
       let specialEffect = null;
       if (slotKey === 'ringL' || slotKey === 'ringR' || slotKey === 'neck') {
         const keys = Object.keys(D.SPECIAL_EFFECTS);
-        if (rarityIdx === 6) {
-          specialEffect = keys[randInt(0, keys.length - 1)];
-        } else if (rarityIdx >= 4 && Math.random() < (rarityIdx === 5 ? 0.42 : 0.22)) {
-          specialEffect = keys[randInt(0, keys.length - 1)];
-        }
+        if (rarityIdx === 6) specialEffect = keys[randInt(0, keys.length - 1)];
+        else if (rarityIdx >= 4 && Math.random() < (rarityIdx === 5 ? 0.35 : 0.16)) specialEffect = keys[randInt(0, keys.length - 1)];
       }
 
       const visualId = tierToVisual(slotKey, rarityIdx === 6 ? Math.min(8, tier + 1) : tier);
-
       const item = {
-        id: nextId('eq'),
-        name: finalName,
-        slot: slotKey,
-        tier,
-        reqLv: Math.max(1, tCfg.reqLv - (rarityIdx >= 4 ? 5 : 0)),
-        rarity: rarityIdx,
-        atk,
-        def,
-        hp,
-        affixes,
-        setId,
-        aspect,
-        specialEffect,
-        visualId,
-        locked: rarityIdx >= 4,
+        id: nextId('eq'), name: finalName, slot: slotKey, tier,
+        reqLv: Math.max(1, tCfg.reqLv - (rarityIdx === 6 ? 2 : 0)),
+        rarity: rarityIdx, atk, def, hp, affixes, setId, aspect, specialEffect, visualId,
+        locked: rarityIdx >= 5,
       };
       item.score = this.calcItemScore(item);
       return item;
@@ -746,25 +773,26 @@
       let s = (item.atk || 0) * 4.2 + (item.def || 0) * 3.1 + (item.hp || 0) * 0.45;
       if (item.affixes) {
         item.affixes.forEach(af => {
-          if (af.key === 'cutDmg') s += af.val * 3.2;
-          else if (af.key === 'lifesteal') s += af.val * 4200;
-          else if (af.key === 'critRate') s += af.val * 3200;
-          else if (af.key === 'critDmg') s += af.val * 1100;
-          else if (af.key === 'atkSpd') s += af.val * 2600;
-          else if (af.key === 'atkPct') s += af.val * 2800;
-          else if (af.key === 'hpPct') s += af.val * 1600;
-          else if (af.key === 'skillDmg') s += af.val * 2100;
-          else if (af.key === 'dropRate') s += af.val * 1400;
+          if (af.key === 'cutDmg') s += af.val * 2.5;
+          else if (af.key === 'lifesteal') s += af.val * 3500;
+          else if (af.key === 'critRate') s += af.val * 2800;
+          else if (af.key === 'critDmg') s += af.val * 950;
+          else if (af.key === 'atkSpd') s += af.val * 2400;
+          else if (af.key === 'cdr') s += af.val * 2800;
+          else if (af.key === 'statusDmg') s += af.val * 1800;
+          else if (af.key === 'energyGain') s += af.val * 1600;
+          else if (af.key === 'atkPct') s += af.val * 2400;
+          else if (af.key === 'hpPct') s += af.val * 1400;
         });
       }
-      if (item.setId) s += item.tier * 180;
-      if (item.aspect) s += 1600 + item.tier * 350;
-      if (item.specialEffect) s += 650;
+      if (item.setId) s += item.tier * 140;
+      if (item.aspect) s += 1500 + item.tier * 320;
+      if (item.specialEffect) s += 550;
       return Math.round(s);
     }
 
     // ========================================================
-    // 装备穿戴、回收、强化
+    // 装备穿戴、回收、部位无损强化
     // ========================================================
     equipItem(itemId) {
       const idx = this.bag.findIndex(i => i.id === itemId);
@@ -781,8 +809,7 @@
       this.recalcStats(false);
       SFX.playPickup();
       const enhLv = this.slotEnhance[item.slot].lv;
-      const enhMsg = enhLv > 0 ? `（无损继承 +${enhLv}）` : '';
-      this.addLog(`已穿戴【${item.name}】${enhMsg}`, D.RARITIES[item.rarity].color);
+      this.addLog(`已穿戴【${item.name}】${enhLv > 0 ? `（无损继承 +${enhLv}）` : ''}`, D.RARITIES[item.rarity].color);
       this.emit('inventoryChanged');
       return true;
     }
@@ -791,19 +818,13 @@
       let changed = 0;
       D.SLOTS.forEach(slot => {
         const cur = this.equipped[slot.key];
-        const curScore = cur ? cur.score : 0;
-        let bestIdx = -1;
-        let bestScore = curScore;
+        let bestIdx = -1, bestScore = cur ? cur.score : 0;
         this.bag.forEach((item, idx) => {
           if (item.slot === slot.key && item.reqLv <= this.player.lv && item.score > bestScore) {
-            bestScore = item.score;
-            bestIdx = idx;
+            bestScore = item.score; bestIdx = idx;
           }
         });
-        if (bestIdx !== -1) {
-          this.equipItem(this.bag[bestIdx].id);
-          changed++;
-        }
+        if (bestIdx !== -1) { this.equipItem(this.bag[bestIdx].id); changed++; }
       });
       if (changed === 0) this.addLog('当前穿戴已是背包最优配置。', '#94a3b8');
       return changed;
@@ -811,38 +832,15 @@
 
     toggleLockItem(itemId) {
       const item = this.bag.find(i => i.id === itemId);
-      if (!item) return;
-      item.locked = !item.locked;
-      this.emit('inventoryChanged');
+      if (item) { item.locked = !item.locked; this.emit('inventoryChanged'); }
     }
 
     salvageValue(item) {
       const rar = D.RARITIES[item.rarity] || D.RARITIES[0];
-      const tierMult = Math.pow(1.62, item.tier - 1);
       return {
-        gold: Math.round(rar.sellGold * tierMult),
-        ore: Math.max(1, Math.round(rar.sellOre * (1 + (item.tier - 1) * 0.55))),
+        gold: Math.round(rar.sellGold * Math.pow(1.58, item.tier - 1)),
+        ore: Math.max(1, Math.round(rar.sellOre * (1 + (item.tier - 1) * 0.5))),
       };
-    }
-
-    salvageItem(itemId) {
-      const idx = this.bag.findIndex(i => i.id === itemId);
-      if (idx === -1) return false;
-      const item = this.bag[idx];
-      if (item.locked) {
-        this.addLog(`【${item.name}】已锁定，请先右键解锁再回收。`, '#fbbf24');
-        return false;
-      }
-      if (item.rarity === 6 && item.aspect) {
-        this.recordAspectToCodex(item.aspect);
-      }
-      const val = this.salvageValue(item);
-      this.player.gold += val.gold;
-      this.player.ore += val.ore;
-      this.bag.splice(idx, 1);
-      SFX.playPickup();
-      this.emit('inventoryChanged');
-      return val;
     }
 
     salvageBatch(maxRarity) {
@@ -851,12 +849,8 @@
       this.bag.forEach(item => {
         if (!item.locked && item.rarity <= maxRarity && item.rarity < 6) {
           const v = this.salvageValue(item);
-          totalGold += v.gold;
-          totalOre += v.ore;
-          count++;
-        } else {
-          keep.push(item);
-        }
+          totalGold += v.gold; totalOre += v.ore; count++;
+        } else keep.push(item);
       });
       this.bag = keep;
       if (count > 0) {
@@ -865,39 +859,26 @@
         SFX.playPickup();
         this.addLog(`一键回收 ${count} 件装备 → +${totalGold.toLocaleString()} 金币，+${totalOre} 黑铁矿`, '#d9b872');
         this.emit('inventoryChanged');
-      } else {
-        this.addLog('背包中没有符合条件的未锁定装备可回收。', '#94a3b8');
-      }
+      } else this.addLog('背包中没有符合条件的未锁定装备可回收。', '#94a3b8');
       return { count, totalGold, totalOre };
     }
 
     enhanceSlot(slotKey) {
       const st = this.slotEnhance[slotKey];
-      if (!st) return { ok: false, reason: '无效槽位' };
-      if (st.lv >= 15) return { ok: false, reason: '已达最高强化 +15' };
+      if (!st || st.lv >= 15) return { ok: false };
       const nextCfg = D.ENHANCE_TABLE[st.lv + 1];
-      if (this.player.gold < nextCfg.gold) {
-        this.addLog(`金币不足！强化至 +${nextCfg.lv} 需要 ${nextCfg.gold.toLocaleString()} 金币。`, '#f87171');
-        return { ok: false, reason: '金币不足' };
+      if (this.player.gold < nextCfg.gold || this.player.ore < nextCfg.ore) {
+        this.addLog(`材料不足！强化至 +${nextCfg.lv} 需要 ${nextCfg.gold.toLocaleString()} 金币与 ${nextCfg.ore} 黑铁矿。`, '#f87171');
+        return { ok: false };
       }
-      if (this.player.ore < nextCfg.ore) {
-        this.addLog(`黑铁矿不足！强化至 +${nextCfg.lv} 需要 ${nextCfg.ore} 块黑铁矿。`, '#f87171');
-        return { ok: false, reason: '黑铁矿不足' };
-      }
-
       this.player.gold -= nextCfg.gold;
       this.player.ore -= nextCfg.ore;
 
-      const guaranteed = st.blessing >= 100;
-      const success = guaranteed || Math.random() < nextCfg.rate;
-
-      if (success) {
-        st.lv += 1;
-        st.blessing = 0;
+      if (st.blessing >= 100 || Math.random() < nextCfg.rate) {
+        st.lv += 1; st.blessing = 0;
         this.recalcStats(false);
         SFX.playEnhance(true);
-        const slotName = D.SLOT_MAP[slotKey].name;
-        this.addLog(`★ 强化成功！【${slotName}】共鸣强化提升至 +${st.lv}（换装永久继承）！`, '#fbbf24');
+        this.addLog(`★ 强化成功！【${D.SLOT_MAP[slotKey].name}】部位强化提升至 +${st.lv}！`, '#fbbf24');
         this.spawnEffect('enhance_burst', this.player.x, this.player.y, { color: '#fbbf24', radius: 95 });
         this.emit('enhanceResult', { success: true, slotKey, lv: st.lv });
         return { ok: true, success: true, lv: st.lv };
@@ -905,15 +886,14 @@
         const gain = Math.ceil(100 / Math.max(2, Math.round(1.5 / nextCfg.rate)));
         st.blessing = Math.min(100, st.blessing + gain);
         SFX.playEnhance(false);
-        const slotName = D.SLOT_MAP[slotKey].name;
-        this.addLog(`【${slotName}】共鸣波动未突破（不掉级），祝福值 +${gain}% → ${st.blessing}%`, '#94a3b8');
+        this.addLog(`【${D.SLOT_MAP[slotKey].name}】共鸣未突破（不掉级），祝福值 +${gain}% → ${st.blessing}%`, '#94a3b8');
         this.emit('enhanceResult', { success: false, slotKey, lv: st.lv, blessing: st.blessing });
         return { ok: true, success: false, lv: st.lv, blessing: st.blessing };
       }
     }
 
     // ========================================================
-    // 地图切换与怪物/Boss 生成
+    // 地图切换 + 三层怪群生态生成（海量成团气氛组 + 暗黑4词缀精英 + 红名 Boss）
     // ========================================================
     enterMap(mapId, silent = false) {
       const map = D.MAP_BY_ID[mapId];
@@ -933,152 +913,189 @@
       this.afterimages = [];
       this.clones = [];
       this.groundZones = [];
+      this.hazards = [];
+      this.projectiles = [];
+      this.pendingAftershocks = [];
 
       this.player.x = map.width * 0.5;
-      this.player.y = map.safe ? map.height * 0.56 : map.height * 0.78;
+      this.player.y = map.safe ? map.height * 0.56 : map.height * 0.80;
       this.player.moveTarget = null;
       this.player.targetId = null;
 
-      this.dragon.x = this.player.x - 56;
-      this.dragon.y = this.player.y - 36;
-      this.dragon.trail = [];
-      this.dragon2.x = this.player.x + 56;
-      this.dragon2.y = this.player.y - 36;
-      this.dragon2.trail = [];
+      this.dragon.x = this.player.x - 56; this.dragon.y = this.player.y - 36; this.dragon.trail = [];
+      this.dragon2.x = this.player.x + 56; this.dragon2.y = this.player.y - 36; this.dragon2.trail = [];
 
       this.ambientParticles = [];
       for (let i = 0; i < 42; i++) {
-        this.ambientParticles.push({
-          x: rand(0, map.width),
-          y: rand(0, map.height),
-          r: rand(1.2, 3.2),
-          vy: rand(-16, -5),
-          vx: rand(-6, 6),
-          alpha: rand(0.15, 0.55),
-          phase: rand(0, Math.PI * 2),
-        });
+        this.ambientParticles.push({ x: rand(0, map.width), y: rand(0, map.height), r: rand(1.2, 3.0), vy: rand(-16, -5), vx: rand(-6, 6), alpha: rand(0.15, 0.5), phase: rand(0, 6.28) });
       }
 
       if (map.safe) {
         this.player.hp = this.stats.maxHp;
-        this.player.mp = this.stats.maxMp;
       } else {
-        for (let i = 0; i < map.maxMobs; i++) {
-          this.spawnMob(map, i < 3);
+        // 1. 生成 4~6 支【词缀精英小队】（每队 1 只暗黑4词缀精英 + 5 只气氛组小弟）
+        for (let i = 0; i < map.eliteTarget; i++) {
+          this.spawnElitePack(map);
         }
-        if ((this.bossTimers[map.id] || 0) <= 0) {
-          this.spawnBoss(map);
+        // 2. 补充纯【气氛组怪潮团】（每团 6~8 只扎堆，爽快一招清屏！）
+        while (this.mobs.filter(m => m.role === 'fodder').length < map.fodderTarget) {
+          this.spawnFodderPack(map, randInt(6, 8));
         }
+        if ((this.bossTimers[map.id] || 0) <= 0) this.spawnBoss(map);
       }
 
       if (!silent) {
-        this.addLog(`已传送至【${map.name}】 — ${map.sub}`, map.theme.accent);
-        this.pushAnnouncement(`进入区域：${map.name}`, map.sub, map.theme.accent);
+        const pen = this.getCurrentMapPenalty();
+        const warn = pen.suppressed ? ` ⚠ 越级压制：输出 -${pen.reductionPct}%！` : '';
+        this.addLog(`已传送至【${map.name}】（${map.sub}）${warn}`, pen.suppressed ? '#f43f5e' : map.theme.accent);
+        this.pushAnnouncement(`进入区域：${map.name}`, pen.suppressed ? `⚠ 怪物等级过高！当前伤害压制 -${pen.reductionPct}%` : map.sub, pen.suppressed ? '#f43f5e' : map.theme.accent);
       }
       this.emit('mapChanged', map);
       return true;
     }
 
-    spawnMob(map, isElite = false) {
-      if (!map.mobs || map.mobs.length === 0) return;
-      const tpl = map.mobs[randInt(0, map.mobs.length - 1)];
-      let x, y;
-      for (let tries = 0; tries < 10; tries++) {
-        x = rand(120, map.width - 120);
-        y = rand(120, map.height - 120);
-        if (dist(x, y, this.player.x, this.player.y) > 220) break;
+    pickPackCenter(map) {
+      for (let tries = 0; tries < 12; tries++) {
+        const cx = rand(160, map.width - 160);
+        const cy = rand(180, map.height - 160);
+        if (dist(cx, cy, this.player.x, this.player.y) > 250) return { x: cx, y: cy };
       }
-      const mult = isElite ? 2.4 : 1.0;
+      return { x: rand(160, map.width - 160), y: rand(180, map.height - 160) };
+    }
+
+    spawnFodderPack(map, count = 7, forcedCenter = null) {
+      if (!map.mobs || map.mobs.length === 0) return;
+      const center = forcedCenter || this.pickPackCenter(map);
+      const tpl = map.mobs[randInt(0, map.mobs.length - 1)];
+      for (let i = 0; i < count; i++) {
+        const ang = (Math.PI * 2 * i) / count + rand(-0.3, 0.3);
+        const r = rand(18, 72);
+        const x = clamp(center.x + Math.cos(ang) * r, 55, map.width - 55);
+        const y = clamp(center.y + Math.sin(ang) * r, 55, map.height - 55);
+        this.mobs.push({
+          id: nextId('fod'),
+          name: tpl.name,
+          role: 'fodder',
+          isBoss: false,
+          isElite: false,
+          lv: Math.max(1, map.mobLv + randInt(-2, 1)),
+          x, y, homeX: x, homeY: y,
+          radius: tpl.radius, color: tpl.color, shape: tpl.shape,
+          maxHp: tpl.hp, hp: tpl.hp, shield: 0, maxShield: 0,
+          atk: tpl.atk, def: tpl.def, exp: tpl.exp, gold: tpl.gold, ore: 0,
+          speed: tpl.speed, atkCd: rand(0.4, 1.2),
+          stunTimer: 0, freezeTimer: 0, bleedTimer: 0, bleedDps: 0, vulnTimer: 0, shockTimer: 0,
+          hitFlash: 0, wanderTimer: rand(1, 3), wanderAngle: rand(0, 6.28),
+          tier: map.tier,
+        });
+      }
+    }
+
+    spawnElitePack(map) {
+      if (!map.eliteTpl) return;
+      const center = this.pickPackCenter(map);
+      const e = map.eliteTpl;
+      // 随机抽 1~2 个暗黑4精英词缀
+      const pool = D.ELITE_AFFIX_KEYS.slice();
+      const affixes = [];
+      const count = map.eliteAffixCount || 1;
+      for (let i = 0; i < count && pool.length > 0; i++) {
+        affixes.push(pool.splice(randInt(0, pool.length - 1), 1)[0]);
+      }
+      const hasShield = affixes.includes('shielded');
+      const maxShield = hasShield ? Math.round(e.hp * 0.32) : 0;
+
       this.mobs.push({
-        id: nextId('mob'),
-        name: (isElite ? '【精英】' : '') + tpl.name,
+        id: nextId('elt'),
+        name: e.name,
+        role: 'elite',
         isBoss: false,
-        isElite,
-        x, y,
-        homeX: x, homeY: y,
-        vx: 0, vy: 0,
-        radius: tpl.radius * (isElite ? 1.22 : 1),
-        color: isElite ? '#f59e0b' : tpl.color,
-        shape: tpl.shape,
-        maxHp: Math.round(tpl.hp * mult),
-        hp: Math.round(tpl.hp * mult),
-        atk: Math.round(tpl.atk * (isElite ? 1.45 : 1)),
-        def: Math.round(tpl.def * (isElite ? 1.25 : 1)),
-        exp: Math.round(tpl.exp * (isElite ? 3.2 : 1)),
-        gold: Math.round(tpl.gold * (isElite ? 3.0 : 1)),
-        ore: isElite ? Math.max(2, map.tier * 2) : (Math.random() < 0.35 ? 1 : 0),
-        speed: tpl.speed,
-        atkCd: rand(0.3, 1.1),
-        stunTimer: 0,
-        hitFlash: 0,
-        wanderTimer: rand(1, 3),
-        wanderAngle: rand(0, Math.PI * 2),
+        isElite: true,
+        affixes,
+        affixCd: rand(2.5, 4.5),
+        lv: map.mobLv + 2,
+        x: center.x, y: center.y, homeX: center.x, homeY: center.y,
+        radius: e.radius, color: '#f59e0b', shape: 'golem',
+        maxHp: e.hp, hp: e.hp, shield: maxShield, maxShield,
+        atk: e.atk, def: e.def, exp: e.exp, gold: e.gold, ore: e.ore,
+        speed: e.speed, atkCd: 1.0,
+        stunTimer: 0, freezeTimer: 0, bleedTimer: 0, bleedDps: 0, vulnTimer: 0, shockTimer: 0,
+        hitFlash: 0, wanderTimer: 2, wanderAngle: rand(0, 6.28),
         tier: map.tier,
       });
+
+      // 精英怪身边配 5 只气氛组小弟护卫！
+      this.spawnFodderPack(map, 5, center);
     }
 
     spawnBoss(map) {
       if (!map.boss || this.mobs.some(m => m.isBoss)) return;
       const b = map.boss;
-      const x = map.width * 0.5;
-      const y = map.height * 0.24;
+      const x = map.width * 0.5, y = map.height * 0.24;
       this.mobs.push({
         id: nextId('boss'),
-        name: b.name,
-        title: b.title,
-        isBoss: true,
-        isElite: false,
-        x, y,
-        homeX: x, homeY: y,
-        vx: 0, vy: 0,
-        radius: b.radius,
-        color: b.color,
-        shape: b.shape,
-        maxHp: b.hp,
-        hp: b.hp,
-        atk: b.atk,
-        def: b.def,
-        exp: b.exp,
-        gold: b.gold,
-        ore: b.ore,
-        speed: b.speed,
-        atkCd: 1.0,
+        name: b.name, title: b.title,
+        role: 'boss', isBoss: true, isElite: false,
+        lv: b.lv || map.mobLv + 4,
+        x, y, homeX: x, homeY: y,
+        radius: b.radius, color: b.color, shape: b.shape,
+        maxHp: b.hp, hp: b.hp, shield: 0, maxShield: 0,
+        atk: b.atk, def: b.def, exp: b.exp, gold: b.gold, ore: b.ore,
+        speed: b.speed, atkCd: 1.0,
         skillCd: b.skillCd * 0.7,
         skillCfg: { name: b.skillName, cd: b.skillCd, radius: b.skillRadius, mult: b.skillMult },
         casting: null,
-        stunTimer: 0,
-        hitFlash: 0,
-        tier: map.tier,
+        stunTimer: 0, freezeTimer: 0, bleedTimer: 0, bleedDps: 0, vulnTimer: 0, shockTimer: 0,
+        hitFlash: 0, tier: map.tier,
       });
       SFX.playBossAlert();
-      this.addLog(`⚠ 红名领主【${b.name}】已降临【${map.name}】！击败有高几率爆出暗金神装！`, '#f43f5e');
-      this.pushAnnouncement(`领主降临 · ${b.name}`, `${map.name} 出现红名大 Boss！`, '#f43f5e');
+      const pityPct = Math.min(100, Math.round((0.15 + this.player.bossPity * 0.14) * 100));
+      this.addLog(`⚠ 红名领主【${b.name} Lv.${b.lv}】已降临【${map.name}】！当前暗金爆率：${pityPct}%（Boss专属）`, '#f43f5e');
+      this.pushAnnouncement(`领主降临 · ${b.name} (Lv.${b.lv})`, `唯一暗金掉落源 · 当前爆率 ${pityPct}%`, '#f43f5e');
     }
 
     // ========================================================
-    // 技能释放（深度联动暗金威能形变 + 技能树节点 + 终极被动）
+    // 12 大暗黑4主动技能释放引擎（支持自由装配 + 全部机制分支 + 暗金威能联动！）
     // ========================================================
+    castHotbarSlot(slotIdx) {
+      const skillId = this.hotbar[slotIdx];
+      if (!skillId) return false;
+      return this.castSkill(skillId);
+    }
+
     castSkill(skillId, aimAngle = null) {
-      const skill = D.SKILLS.find(s => s.id === skillId);
-      if (!skill) return false;
+      const sk = D.ACTIVE_SKILL_MAP[skillId];
+      if (!sk) return false;
+      const rank = this.getSkillRank(skillId);
+      if (rank <= 0) return false;
+
       const p = this.player;
-      if (p.skillCds[skillId] > 0) return false;
-      if (p.mp < skill.mp) return false;
+      if (p.freezeTimer > 0 && skillId !== 'def_shout') return false;
+      if ((p.skillCds[skillId] || 0) > 0) return false;
 
       const map = D.MAP_BY_ID[this.currentMapId];
-      if (map.safe && skillId !== 'dragon') {
+      if (map.safe && skillId !== 'mast_dragon' && skillId !== 'def_shout') {
         this.addLog('比奇圣城为安全区，无法施放攻击技能。', '#94a3b8');
         return false;
       }
 
-      p.mp -= skill.mp;
-      let cdScale = 1 - this.stats.cdr;
-      if (skillId === 'blink') cdScale *= (1 - this.getNodeRank('util_blink') * 0.12);
-      if (skillId === 'kaitian' && this.getAspectVal('cross_kaitian')) {
-        cdScale *= (1 - this.getAspectVal('cross_kaitian') / 100);
+      // 能量消耗（核心技）
+      if (sk.energyDelta < 0) {
+        if (!this.spendEnergy(-sk.energyDelta)) return false;
       }
-      p.skillCds[skillId] = Math.max(0.5, skill.cd * Math.max(0.35, cdScale));
-      SFX.playSkill(skillId);
+
+      // 冷却计算
+      if (sk.cd > 0) {
+        const cdScale = sk.cluster === 'core' ? Math.max(0.25, 1 / (1 + this.stats.atkSpd * 0.5)) : Math.max(0.40, 1 - this.stats.cdr);
+        p.skillCds[skillId] = sk.cd * cdScale;
+      } else {
+        // 基础技共用普攻节奏
+        p.atkCd = Math.max(0.16, 0.56 / (1 + this.stats.atkSpd));
+      }
+
+      const branch = this.getSkillBranch(skillId);
+      const rankMult = 1 + (rank - 1) * 0.14;
+      const skillBoost = (1 + this.stats.skillDmg) * rankMult;
 
       let target = this.getMobById(p.targetId) || this.findNearestMob(p.x, p.y, 460);
       let angle = aimAngle !== null ? aimAngle : (target ? Math.atan2(target.y - p.y, target.x - p.x) : p.facing);
@@ -1086,202 +1103,514 @@
       p.swingAnim = 1.0;
       p.swingType = skillId;
 
-      const skillBoost = 1 + this.stats.skillDmg;
-      const hasInfernoKey = this.getNodeRank('key_inferno') > 0;
+      // 是否触发关键被动【声痕破界】核心技超频强化
+      let isEmpowered = false;
+      if (sk.cluster === 'core' && p.empoweredNextCore) {
+        p.empoweredNextCore = false;
+        isEmpowered = true;
+      }
+      const empMult = isEmpowered ? 1.60 : 1.0;
+      const empCrit = isEmpowered ? 1.0 : 0;
 
-      if (skillId === 'halfmoon') {
-        const hmRank = this.getNodeRank('core_halfmoon');
-        const range = skill.range * (1 + hmRank * 0.12);
-        const dmgMult = skill.mult * (1 + hmRank * 0.22) * skillBoost;
-        const cycloneVal = this.getAspectVal('cyclone_halfmoon');
-
-        if (cycloneVal > 0) {
-          // 暗金威能形变：360° 苍青飓风星璇剑阵 + 双段斩击！
-          this.spawnEffect('cyclone_360', p.x, p.y, { radius: range * 1.15, color: '#38bdf8' });
-          this.screenShake = Math.max(this.screenShake, 5);
-          this.mobs.slice().forEach(m => {
-            if (dist(p.x, p.y, m.x, m.y) - m.radius <= range * 1.15) {
-              this.dealDamageToMob(m, dmgMult, 1.3, 2.0, '星璇剑阵');
-              if (m.hp > 0) this.dealDamageToMob(m, dmgMult * (cycloneVal / 100), 1.0, 1.2, '剑阵二段');
-            }
-          });
-        } else {
-          this.spawnEffect('halfmoon', p.x, p.y, { angle, radius: range, color: '#5eead4' });
-          this.mobs.slice().forEach(m => {
-            const d = dist(p.x, p.y, m.x, m.y) - m.radius;
-            if (d <= range) {
-              const a = Math.atan2(m.y - p.y, m.x - p.x);
-              const diff = Math.abs(Math.atan2(Math.sin(a - angle), Math.cos(a - angle)));
-              if (diff <= 1.85 || d < 42) {
-                this.dealDamageToMob(m, dmgMult, 1.2, 2.0, '半月');
-              }
-            }
-          });
-        }
-      } else if (skillId === 'fire') {
-        const fireRank = this.getNodeRank('core_fire');
-        const cx = p.x + Math.cos(angle) * 62;
-        const cy = p.y + Math.sin(angle) * 62;
-        const dmgMult = skill.mult * (1 + fireRank * 0.25) * skillBoost;
-        const extraCrit = fireRank * 0.10 + (hasInfernoKey ? 1.0 : 0);
-
-        this.spawnEffect('fire_slash', cx, cy, { angle, radius: 112, color: '#fb923c' });
-        this.screenShake = Math.max(this.screenShake, 7);
+      // ---------- 第 1 层：基础技（产能量） ----------
+      if (skillId === 'basic_slash') {
+        p.basicHitCount++;
+        const app = this.getActiveAppearance();
+        this.spawnEffect('slash_arc', p.x, p.y, { angle, radius: 92, color: app.weapon.trail || '#e2e8f0' });
+        let hitAny = false;
         this.mobs.slice().forEach(m => {
-          if (dist(cx, cy, m.x, m.y) - m.radius <= 112) {
-            this.dealDamageToMob(m, dmgMult, 2.5, 1.3, '烈火', { extraCrit });
+          if (dist(p.x, p.y, m.x, m.y) - m.radius <= sk.range) {
+            const a = Math.atan2(m.y - p.y, m.x - p.x);
+            if (Math.abs(Math.atan2(Math.sin(a - angle), Math.cos(a - angle))) <= 1.35 || dist(p.x, p.y, m.x, m.y) < 42) {
+              hitAny = true;
+              if (branch === 'A') this.applyBleed(m, this.stats.atk * 0.65 * rankMult, 4.0);
+              if (branch === 'B' && p.basicHitCount % 3 === 0) this.applyVulnerable(m, 4.0);
+              this.dealDamageToMob(m, sk.mult * rankMult, 1.0, 1.0);
+            }
           }
         });
-
-        // 焚天陨炎暗金威能：引爆大范围赤金陨炎！
-        const meteorVal = this.getAspectVal('meteor_fire');
-        if (meteorVal > 0) {
-          this.spawnEffect('meteor_blast', cx, cy, { radius: 175, color: '#fb923c' });
-          this.screenShake = Math.max(this.screenShake, 10);
-          this.mobs.slice().forEach(m => {
-            if (dist(cx, cy, m.x, m.y) - m.radius <= 175) {
-              this.dealDamageToMob(m, (meteorVal / 100) * skillBoost, 1.5, 1.0, '焚天陨炎', { extraCrit });
-            }
-          });
-        }
-
-        // 赤炎霸主关键被动：留下 3 秒赤金火海
-        if (hasInfernoKey) {
-          this.groundZones.push({ x: cx, y: cy, radius: 135, timer: 3.0, tick: 0, mult: 0.75 * skillBoost, color: '#fb923c' });
-        }
-      } else if (skillId === 'blink') {
-        const blinkRank = this.getNodeRank('util_blink');
-        const startX = p.x, startY = p.y;
-        let destX, destY;
-        if (target && dist(p.x, p.y, target.x, target.y) <= skill.range + 60) {
-          const a = Math.atan2(target.y - p.y, target.x - p.x);
-          destX = target.x - Math.cos(a) * Math.max(30, target.radius + 16);
-          destY = target.y - Math.sin(a) * Math.max(30, target.radius + 16);
+        if (hitAny) this.gainEnergy(sk.energyDelta);
+      } else if (skillId === 'basic_spark') {
+        const hitTgt = target && dist(p.x, p.y, target.x, target.y) <= sk.range + 40 ? target : this.findNearestMob(p.x, p.y, sk.range + 40);
+        if (hitTgt) {
+          this.spawnEffect('dragon_lightning', p.x, p.y, { tx: hitTgt.x, ty: hitTgt.y, color: '#38bdf8' });
+          this.dealDamageToMob(hitTgt, sk.mult * rankMult, 0.8, 0.8);
+          this.gainEnergy(sk.energyDelta + (branch === 'B' ? 4 : 0));
+          if (branch === 'A') {
+            this.applyShock(hitTgt, 5.0);
+            const pts = [{ x: hitTgt.x, y: hitTgt.y }];
+            let cnt = 0;
+            this.mobs.slice().forEach(m => {
+              if (m.id !== hitTgt.id && cnt < 3 && dist(hitTgt.x, hitTgt.y, m.x, m.y) <= 165) {
+                cnt++; pts.push({ x: m.x, y: m.y });
+                this.applyShock(m, 5.0);
+                this.dealDamageToMob(m, sk.mult * 0.65 * rankMult, 0.4, 0.4, { isProc: true });
+              }
+            });
+            if (pts.length > 1) this.spawnEffect('chain_lightning', pts[0].x, pts[0].y, { points: pts, color: '#38bdf8' });
+          } else if (branch === 'B') {
+            const prev = p.sparkStacks;
+            p.sparkStacks = Math.min(5, prev + 1);
+            p.sparkTimer = 4.5;
+            if (p.sparkStacks !== prev) this.recalcStats(false);
+          }
         } else {
-          destX = p.x + Math.cos(angle) * 230;
-          destY = p.y + Math.sin(angle) * 230;
+          this.spawnEffect('slash_arc', p.x, p.y, { angle, radius: 75, color: '#38bdf8' });
         }
+      } else if (skillId === 'basic_siphon') {
+        this.spawnEffect('slash_arc', p.x, p.y, { angle, radius: 98, color: '#f43f5e' });
+        let hits = 0;
+        this.mobs.slice().forEach(m => {
+          if (dist(p.x, p.y, m.x, m.y) - m.radius <= sk.range) {
+            hits++;
+            this.dealDamageToMob(m, sk.mult * rankMult, 0.9, 1.3);
+          }
+        });
+        if (hits > 0) {
+          const lowHp = p.hp < this.stats.maxHp * 0.7;
+          this.gainEnergy(sk.energyDelta * (branch === 'B' && lowHp ? 2 : 1));
+          if (branch === 'A') {
+            const heal = Math.round(this.stats.maxHp * Math.min(0.18, hits * 0.022));
+            p.hp = Math.min(this.stats.maxHp, p.hp + heal);
+            this.spawnFloatText(p.x, p.y - 40, `+${heal}`, '#4ade80', 12, false);
+          } else if (branch === 'B' && lowHp) {
+            p.siphonBuffTimer = 2.5;
+          }
+        }
+      }
+
+      // ---------- 第 2 层：核心技（耗能量无 CD 连发！） ----------
+      else if (skillId === 'core_whirl') {
+        SFX.playSkill('halfmoon');
+        const radius = sk.range * (isEmpowered ? 1.35 : 1.0);
+        this.spawnEffect('cyclone_360', p.x, p.y, { radius, color: isEmpowered ? '#fbbf24' : '#5eead4' });
+        this.mobs.slice().forEach(m => {
+          const d = dist(p.x, p.y, m.x, m.y) - m.radius;
+          if (branch === 'A' && !m.isBoss && d <= 220 && d > 36) {
+            const pull = Math.atan2(p.y - m.y, p.x - m.x);
+            m.x += Math.cos(pull) * 58;
+            m.y += Math.sin(pull) * 58;
+          }
+          if (dist(p.x, p.y, m.x, m.y) - m.radius <= radius) {
+            if (isEmpowered) this.applyVulnerable(m, 4.0);
+            this.dealDamageToMob(m, sk.mult * skillBoost * empMult, 1.0, 1.2, { extraCrit: empCrit });
+          }
+        });
+        if (branch === 'B') {
+          // 飞刃四射：4 个方向穿透半月飞刃
+          for (let i = 0; i < 4; i++) {
+            const a = angle + (Math.PI * 0.5) * i;
+            this.projectiles.push({ x: p.x, y: p.y, vx: Math.cos(a) * 440, vy: Math.sin(a) * 440, life: 0.72, radius: 20, mult: 0.85 * skillBoost, color: '#5eead4', hitIds: new Set() });
+          }
+        }
+        // 引力坍缩暗金威能
+        if (this.getAspectVal('aspect_shout_vortex') > 0) {
+          this.groundZones.push({ kind: 'vortex', x: p.x, y: p.y, radius: 220, timer: 3.5, tick: 0, energyPerMob: this.getAspectVal('aspect_shout_vortex'), color: '#4ade80' });
+        }
+      } else if (skillId === 'core_fire') {
+        SFX.playSkill('fire');
+        const cx = p.x + Math.cos(angle) * 58;
+        const cy = p.y + Math.sin(angle) * 58;
+        const radius = 115 * (isEmpowered ? 1.35 : 1.0);
+        this.spawnEffect('fire_slash', cx, cy, { angle, radius, color: '#fb923c' });
+        this.screenShake = Math.max(this.screenShake, 7);
+        this.mobs.slice().forEach(m => {
+          if (dist(cx, cy, m.x, m.y) - m.radius <= radius) {
+            if (isEmpowered) this.applyVulnerable(m, 4.0);
+            // 分支 A 血炎引爆：引爆全部剩余流血！
+            if (branch === 'A' && m.bleedTimer > 0 && m.bleedDps > 0) {
+              const burst = Math.round(m.bleedDps * m.bleedTimer * 1.8 * (1 + this.stats.statusDmg));
+              m.bleedTimer = 0;
+              this.spawnEffect('blood_nova', m.x, m.y, { radius: 130, color: '#f43f5e' });
+              this.spawnFloatText(m.x, m.y - m.radius - 26, `血炎引爆 ${burst}!`, '#f43f5e', 16, true);
+              this.mobs.slice().forEach(o => {
+                if (dist(m.x, m.y, o.x, o.y) - o.radius <= 130) this.applyRawTrueDamage(o, burst);
+              });
+            }
+            this.dealDamageToMob(m, sk.mult * skillBoost * empMult, 1.5, 1.1, { extraCrit: empCrit });
+          }
+        });
+        if (branch === 'B') {
+          this.groundZones.push({ kind: 'burn', x: cx, y: cy, radius: 125, timer: 3.5, tick: 0, mult: 0.55 * skillBoost, color: '#fb923c' });
+        }
+      } else if (skillId === 'core_rain') {
+        SFX.playSkill('blink');
+        const tx = target ? target.x : p.x + Math.cos(angle) * 160;
+        const ty = target ? target.y : p.y + Math.sin(angle) * 160;
+        const radius = 145 * (isEmpowered ? 1.3 : 1.0);
+        for (let i = 0; i < 5; i++) {
+          this.spawnEffect('sky_thunder', tx + rand(-radius * 0.6, radius * 0.6), ty + rand(-radius * 0.6, radius * 0.6), { radius: 75, color: '#60a5fa' });
+        }
+        let kills = 0;
+        this.mobs.slice().forEach(m => {
+          if (dist(tx, ty, m.x, m.y) - m.radius <= radius) {
+            if (branch === 'A' || isEmpowered) this.applyVulnerable(m, 4.0);
+            const guaranteedCrit = (branch === 'A' && m.shockTimer > 0) ? 1.0 : empCrit;
+            const before = m.hp > 0;
+            this.dealDamageToMob(m, sk.mult * skillBoost * empMult, 0.9, 0.8, { extraCrit: guaranteedCrit });
+            if (before && m.hp <= 0) kills++;
+          }
+        });
+        if (branch === 'B' && kills > 0) {
+          this.gainEnergy(kills * 8);
+          this.spawnFloatText(p.x, p.y - 46, `过载回能 +${kills * 8}`, '#38bdf8', 12, false);
+        }
+      }
+
+      // ---------- 第 3 层：防御与战吼 ----------
+      else if (skillId === 'def_blink') {
+        SFX.playSkill('blink');
+        const startX = p.x, startY = p.y;
+        let destX = target && dist(p.x, p.y, target.x, target.y) <= sk.range + 60
+          ? target.x - Math.cos(angle) * Math.max(28, target.radius + 14)
+          : p.x + Math.cos(angle) * 230;
+        let destY = target && dist(p.x, p.y, target.x, target.y) <= sk.range + 60
+          ? target.y - Math.sin(angle) * Math.max(28, target.radius + 14)
+          : p.y + Math.sin(angle) * 230;
         destX = clamp(destX, 40, map.width - 40);
         destY = clamp(destY, 40, map.height - 40);
 
         for (let i = 0; i < 5; i++) {
           const t = i / 5;
-          this.afterimages.push({
-            x: startX + (destX - startX) * t,
-            y: startY + (destY - startY) * t,
-            facing: angle,
-            alpha: 0.65 - i * 0.1,
-            color: '#38bdf8',
-          });
+          this.afterimages.push({ x: startX + (destX - startX) * t, y: startY + (destY - startY) * t, facing: angle, alpha: 0.65 - i * 0.1, color: '#38bdf8' });
         }
-        p.x = destX;
-        p.y = destY;
-        p.invulnTimer = 0.45;
-        if (blinkRank > 0) {
-          p.shield = Math.max(p.shield, Math.round(this.stats.maxHp * (0.08 * blinkRank)));
-        }
-        this.spawnEffect('blink_nova', p.x, p.y, { radius: 135, color: '#38bdf8' });
-        this.screenShake = Math.max(this.screenShake, 6);
+        // 三影千杀暗金威能：原地留分身！
+        const cloneVal = this.getAspectVal('aspect_blink_echo');
+        if (cloneVal > 0) this.spawnShadowClone(startX, startY, angle, cloneVal / 100);
 
-        const stunAdd = blinkRank * 0.4;
+        p.x = destX; p.y = destY; p.invulnTimer = 0.45;
+        this.gainEnergy(sk.energyDelta);
+        this.spawnEffect('blink_nova', p.x, p.y, { radius: 135, color: branch === 'B' ? '#7dd3fc' : '#38bdf8' });
+
+        let killed = false;
         this.mobs.slice().forEach(m => {
           if (dist(p.x, p.y, m.x, m.y) - m.radius <= 135) {
-            m.stunTimer = Math.max(m.stunTimer, (m.isBoss ? 1.1 : 2.0) + stunAdd);
-            this.dealDamageToMob(m, skill.mult * skillBoost, 1.8, 1.2, '十步一杀');
+            if (branch === 'B') {
+              m.freezeTimer = Math.max(m.freezeTimer, m.isBoss ? 0.9 : 2.2);
+              this.applyVulnerable(m, 4.0);
+            } else {
+              m.stunTimer = Math.max(m.stunTimer, m.isBoss ? 0.8 : 1.6);
+            }
+            const alive = m.hp > 0;
+            this.dealDamageToMob(m, sk.mult * skillBoost, 1.2, 1.0);
+            if (alive && m.hp <= 0) killed = true;
+          }
+        });
+        if (branch === 'A' && killed) {
+          p.skillCds[skillId] *= 0.25;
+          this.gainEnergy(25);
+          this.spawnFloatText(p.x, p.y - 52, '✦ 暗杀重置!', '#5eead4', 14, true);
+        }
+      } else if (skillId === 'def_shout') {
+        SFX.playSkill('dragon');
+        this.gainEnergy(sk.energyDelta);
+        this.spawnEffect('dragon_roar', p.x, p.y, { radius: sk.range, color: '#4ade80' });
+        this.screenShake = Math.max(this.screenShake, 7);
+
+        if (branch === 'A') {
+          p.shoutBuffTimer = 5.0;
+          this.recalcStats(false);
+        } else if (branch === 'B') {
+          p.shield = Math.max(p.shield, Math.round(this.stats.maxHp * 0.38));
+          p.freezeTimer = 0; p.rootTimer = 0; p.unstoppableTimer = 4.0;
+          this.spawnFloatText(p.x, p.y - 48, '✦ 铁壁霸体!', '#4ade80', 14, true);
+        }
+
+        this.mobs.slice().forEach(m => {
+          const d = dist(p.x, p.y, m.x, m.y);
+          if (d <= sk.range) {
+            if (!m.isBoss) {
+              const angToMe = Math.atan2(p.y - m.y, p.x - m.x);
+              m.x = p.x - Math.cos(angToMe) * rand(38, 65);
+              m.y = p.y - Math.sin(angToMe) * rand(38, 65);
+            }
+            if (branch === 'A') this.applyVulnerable(m, 5.0);
+            this.dealDamageToMob(m, sk.mult * skillBoost, 0.5, 0.5);
           }
         });
 
-        // 影刃分身暗金威能：落点召唤星辉残影分身持续自动砍怪 5 秒！
-        const cloneVal = this.getAspectVal('shadow_clone');
-        if (cloneVal > 0) {
-          this.clones.push({
-            x: p.x + rand(-28, 28),
-            y: p.y + rand(-28, 28),
-            facing: angle,
-            timer: 5.0,
-            atkCd: 0.1,
-            mult: cloneVal / 100,
-          });
-          if (this.clones.length > 3) this.clones.shift();
-          this.spawnFloatText(p.x, p.y - 52, '✦ 影刃分身降临!', '#c084fc', 14, true);
-        }
-      } else if (skillId === 'kaitian') {
-        const ktRank = this.getNodeRank('mast_kaitian');
-        const dmgMult = skill.mult * (1 + ktRank * 0.26) * skillBoost;
-        const beamWidth = 92 * (1 + ktRank * 0.15);
-        const crossVal = this.getAspectVal('cross_kaitian');
-        const extraCrit = hasInfernoKey ? 1.0 : 0;
-
-        const angles = crossVal > 0 ? [angle - 0.26, angle + 0.26] : [angle];
-        angles.forEach(ang => {
-          this.spawnEffect('kaitian_beam', p.x, p.y, { angle: ang, length: skill.range, width: beamWidth, color: '#f59e0b' });
-          const cos = Math.cos(ang), sin = Math.sin(ang);
-          this.mobs.slice().forEach(m => {
-            const dx = m.x - p.x, dy = m.y - p.y;
-            const proj = dx * cos + dy * sin;
-            const perp = Math.abs(-dx * sin + dy * cos);
-            if (proj >= -25 && proj <= skill.range + m.radius && perp <= beamWidth * 0.65 + m.radius) {
-              this.dealDamageToMob(m, dmgMult, 3.0, 1.5, crossVal > 0 ? '裂穹双斩' : '开天斩', { extraCrit });
-            }
-          });
-        });
-
-        this.screenShake = Math.max(this.screenShake, crossVal > 0 ? 15 : 12);
-        this.hitStop = 0.04;
-
-        if (hasInfernoKey) {
-          const fx = p.x + Math.cos(angle) * 165;
-          const fy = p.y + Math.sin(angle) * 165;
-          this.groundZones.push({ x: fx, y: fy, radius: 150, timer: 3.0, tick: 0, mult: 0.9 * skillBoost, color: '#fb923c' });
-        }
-      } else if (skillId === 'dragon') {
-        this.dragon.active = true;
-        this.dragon.x = p.x + Math.cos(angle) * 50;
-        this.dragon.y = p.y + Math.sin(angle) * 50;
-        p.dragonBuffTimer = 8.0;
-        this.recalcStats(false);
-        this.spawnEffect('dragon_roar', p.x, p.y, { radius: 225, color: '#2dd4bf' });
-        this.screenShake = Math.max(this.screenShake, 8);
-        this.spawnFloatText(p.x, p.y - 46, this.dragon2.active ? '双龙鸣渊·共鸣觉醒!' : '苍雷青龙·共鸣觉醒!', '#5eead4', 16, true);
-        if (!map.safe) {
-          this.mobs.slice().forEach(m => {
-            if (dist(p.x, p.y, m.x, m.y) - m.radius <= 225) {
-              this.dealDamageToMob(m, skill.mult * skillBoost * (1 + this.stats.dragonPct), 1.5, 1.5, '青龙雷暴');
-            }
-          });
+        if (this.getAspectVal('aspect_shout_vortex') > 0) {
+          this.groundZones.push({ kind: 'vortex', x: p.x, y: p.y, radius: 260, timer: 3.5, tick: 0, energyPerMob: this.getAspectVal('aspect_shout_vortex'), color: '#4ade80' });
         }
       }
 
-      // 暗金威能【天降雷罚】：释放任意主动技能召唤苍穹天雷
-      const skyVal = this.getAspectVal('sky_thunder');
-      if (skyVal > 0 && !map.safe) {
-        const boltTarget = target || this.findNearestMob(p.x, p.y, 400);
-        if (boltTarget) {
-          this.triggerSkyThunder(boltTarget.x, boltTarget.y, (skyVal / 100) * skillBoost, 0.8);
+      // ---------- 第 4 层：掌控与召唤 ----------
+      else if (skillId === 'mast_dragon') {
+        SFX.playSkill('dragon');
+        this.dragon.active = true;
+        p.dragonBuffTimer = 7.0;
+        this.gainEnergy(sk.energyDelta);
+        this.recalcStats(false);
+        this.spawnEffect('dragon_roar', p.x, p.y, { radius: 220, color: '#2dd4bf' });
+        if (branch === 'B') {
+          const heal = Math.round(this.stats.maxHp * 0.25);
+          p.hp = Math.min(this.stats.maxHp, p.hp + heal);
+          this.spawnFloatText(p.x, p.y - 46, `护主龙魂 +${heal}`, '#4ade80', 14, true);
         }
+        if (!map.safe) {
+          this.mobs.slice().forEach(m => {
+            if (dist(p.x, p.y, m.x, m.y) - m.radius <= 220) {
+              if (branch === 'A') this.applyShock(m, 5.0);
+              this.dealDamageToMob(m, sk.mult * skillBoost * (1 + this.stats.dragonPct), 1.0, 1.0);
+            }
+          });
+        }
+      } else if (skillId === 'mast_field') {
+        SFX.playSkill('halfmoon');
+        this.gainEnergy(sk.energyDelta);
+        const radius = sk.range * (branch === 'A' ? 1.3 : 1.0);
+        this.groundZones.push({
+          kind: 'field',
+          x: p.x, y: p.y, radius,
+          timer: 6.0, tick: 0,
+          mult: sk.mult * skillBoost,
+          branch,
+          followPlayer: this.getAspectVal('aspect_field_follow') > 0,
+          color: '#c084fc',
+        });
+        this.spawnFloatText(p.x, p.y - 48, '✦ 万刃剑阵展开!', '#c084fc', 15, true);
+      }
+
+      // ---------- 第 5 层：终极技 ----------
+      else if (skillId === 'ult_kaitian') {
+        this.fireKaitianBeam(angle, sk.mult * skillBoost, '开天斩', true, branch);
+      } else if (skillId === 'ult_overdrive') {
+        SFX.playSkill('kaitian');
+        p.energy = 100;
+        p.overdriveTimer = 8.0;
+        p.overdriveTick = 0;
+        p.unstoppableTimer = Math.max(p.unstoppableTimer, 4.0);
+        this.recalcStats(false);
+        this.spawnEffect('level_up', p.x, p.y, { radius: 220, color: '#fbbf24' });
+        this.screenShake = Math.max(this.screenShake, 10);
+        this.spawnFloatText(p.x, p.y - 54, '☀ 苍龙共鸣解放!', '#fbbf24', 18, true);
+        this.mobs.slice().forEach(m => {
+          if (dist(p.x, p.y, m.x, m.y) - m.radius <= 240) {
+            this.dealDamageToMob(m, sk.mult * skillBoost, 1.5, 1.0);
+          }
+        });
+      }
+
+      // ---------- 暗金威能全局机制钩子 ----------
+      if (sk.cluster === 'core' && !map.safe) {
+        p.coreCastCount++;
+        // 1. 双龙交响：释放核心技双龙同步喷射交叉龙息激光！
+        const twinVal = this.getAspectVal('aspect_twin_dragon');
+        if (twinVal > 0 && target) {
+          [this.dragon, this.dragon2].forEach(dr => {
+            if (dr && dr.active) {
+              this.spawnEffect('dragon_laser', dr.x, dr.y, { tx: target.x, ty: target.y, color: dr === this.dragon2 ? '#fbbf24' : '#5eead4' });
+              this.mobs.slice().forEach(m => {
+                if (dist(target.x, target.y, m.x, m.y) - m.radius <= 85) {
+                  this.dealDamageToMob(m, (twinVal / 100) * (1 + this.stats.dragonPct), 0.5, 0.4, { isProc: true, isDragon: true });
+                }
+              });
+            }
+          });
+        }
+        // 2. 剑风乱舞：向四周射出 6 道穿透星辉飞剑并施加流血！
+        const bladeVal = this.getAspectVal('aspect_whirl_blades');
+        if (bladeVal > 0) {
+          for (let i = 0; i < 6; i++) {
+            const a = angle + (Math.PI * 2 * i) / 6;
+            this.projectiles.push({ x: p.x, y: p.y, vx: Math.cos(a) * 410, vy: Math.sin(a) * 410, life: 0.65, radius: 18, mult: bladeVal / 100, applyBleed: true, color: '#38bdf8', hitIds: new Set() });
+          }
+        }
+        // 3. 陨星天降：每 3 次核心技召唤赤金陨石轰炸！
+        const metVal = this.getAspectVal('aspect_rain_meteor');
+        if (metVal > 0 && p.coreCastCount % 3 === 0) {
+          const mt = target || this.findNearestMob(p.x, p.y, 350);
+          if (mt) {
+            this.spawnEffect('meteor_blast', mt.x, mt.y, { radius: 165, color: '#fb923c' });
+            this.screenShake = Math.max(this.screenShake, 9);
+            this.mobs.slice().forEach(m => {
+              if (dist(mt.x, mt.y, m.x, m.y) - m.radius <= 165) {
+                m.stunTimer = Math.max(m.stunTimer, m.isBoss ? 0.6 : 1.4);
+                this.dealDamageToMob(m, metVal / 100, 1.0, 0.5, { isProc: true });
+              }
+            });
+          }
+        }
+      }
+
+      // 4. 超频永动：施放终极技时自动聚拢全屏怪物并施加易伤
+      if (sk.cluster === 'ultimate' && this.getAspectVal('aspect_overdrive_cd') > 0 && !map.safe) {
+        this.mobs.slice().forEach(m => {
+          if (dist(p.x, p.y, m.x, m.y) <= 380) {
+            if (!m.isBoss) {
+              const a = Math.atan2(p.y - m.y, p.x - m.x);
+              m.x = p.x - Math.cos(a) * rand(45, 85);
+              m.y = p.y - Math.sin(a) * rand(45, 85);
+            }
+            this.applyVulnerable(m, 5.0);
+          }
+        });
       }
 
       return true;
     }
 
-    triggerSkyThunder(tx, ty, mult, stunSec = 0.6) {
-      this.spawnEffect('sky_thunder', tx, ty, { radius: 115, color: '#38bdf8' });
+    fireKaitianBeam(angle, mult, tag, isManual, branch = null) {
+      const p = this.player;
+      SFX.playSkill('kaitian');
+      this.spawnEffect('kaitian_beam', p.x, p.y, { angle, length: 380, width: 96, color: '#fbbf24' });
+      this.screenShake = Math.max(this.screenShake, 12);
+      if (isManual) this.hitStop = 0.04;
+
+      const cos = Math.cos(angle), sin = Math.sin(angle);
       this.mobs.slice().forEach(m => {
-        if (dist(tx, ty, m.x, m.y) - m.radius <= 115) {
-          if (stunSec > 0) m.stunTimer = Math.max(m.stunTimer, m.isBoss ? stunSec * 0.5 : stunSec);
-          this.dealDamageToMob(m, mult, 1.0, 0.6, '天雷', { isProc: true });
+        const dx = m.x - p.x, dy = m.y - p.y;
+        const proj = dx * cos + dy * sin;
+        const perp = Math.abs(-dx * sin + dy * cos);
+        if (proj >= -25 && proj <= 380 + m.radius && perp <= 62 + m.radius) {
+          let finalMult = mult;
+          if (branch === 'A') {
+            if (m.shield > 0 && !m.isBoss) { m.shield = 0; this.spawnFloatText(m.x, m.y - m.radius - 20, '破盾!', '#fbbf24', 14, true); }
+            if (m.hp < m.maxHp * 0.40) finalMult *= 2.0;
+          }
+          this.dealDamageToMob(m, finalMult, 2.0, 1.2, { isProc: !isManual });
         }
       });
+
+      if (branch === 'B') {
+        this.pendingAftershocks.push(
+          { timer: 0.45, x: p.x, y: p.y, angle, mult: mult * 0.65 },
+          { timer: 0.90, x: p.x, y: p.y, angle, mult: mult * 0.65 }
+        );
+      }
+    }
+
+    spawnShadowClone(x, y, facing, mult) {
+      this.clones.push({ x, y, facing, timer: 5.0, atkCd: 0.12, mult });
+      if (this.clones.length > 3) this.clones.shift();
+      this.spawnFloatText(x, y - 48, '✦ 星辉影分身!', '#c084fc', 13, true);
+    }
+
+    // 状态施加辅助
+    applyBleed(mob, dps, dur) {
+      if (!mob || mob.hp <= 0) return;
+      mob.bleedTimer = Math.max(mob.bleedTimer || 0, dur);
+      mob.bleedDps = Math.max(mob.bleedDps || 0, Math.round(dps));
+    }
+    applyVulnerable(mob, dur) {
+      if (!mob || mob.hp <= 0) return;
+      mob.vulnTimer = Math.max(mob.vulnTimer || 0, dur);
+    }
+    applyShock(mob, dur) {
+      if (!mob || mob.hp <= 0) return;
+      mob.shockTimer = Math.max(mob.shockTimer || 0, dur);
+    }
+
+    // ========================================================
+    // 核心伤害计算（含等级差压制 + 易伤 + 感电 + 护盾 + 流血暴击联动）
+    // ========================================================
+    applyRawTrueDamage(mob, dmg) {
+      if (!mob || mob.hp <= 0 || dmg <= 0) return;
+      const pen = this.getLevelPenalty(mob.lv);
+      const finalDmg = Math.max(1, Math.round(dmg * pen.dmgDealtMult));
+      if (mob.shield > 0) {
+        const ab = Math.min(mob.shield, finalDmg);
+        mob.shield -= ab;
+        mob.hp -= (finalDmg - ab);
+      } else {
+        mob.hp -= finalDmg;
+      }
+      mob.hitFlash = 0.1;
+      if (mob.hp <= 0) this.onMobKilled(mob);
+    }
+
+    dealDamageToMob(mob, atkMult, cutMult = 1.0, lifestealMult = 1.0, opts = {}) {
+      if (!mob || mob.hp <= 0) return;
+      const st = this.stats;
+      const isDragon = !!opts.isDragon;
+      const isProc = !!opts.isProc;
+      const extraCrit = opts.extraCrit || 0;
+
+      const pen = this.getLevelPenalty(mob.lv);
+      const isCrit = Math.random() < Math.min(1, st.critRate + extraCrit);
+      const vulnMult = mob.vulnTimer > 0 ? (1.30 + st.statusDmg * 0.4) : 1.0;
+      const bossMult = (mob.isBoss || mob.isElite) ? (1 + st.bossDmgPct) : 1.0;
+
+      const rawAtk = st.atk * atkMult * bossMult * vulnMult * rand(0.92, 1.08);
+      const mitigated = Math.max(rawAtk * 0.16, rawAtk - mob.def * 0.62);
+      const physDmg = Math.round(mitigated * (isCrit ? st.critDmg : 1.0));
+      const cutDmg = Math.round(st.cutDmg * cutMult * (isDragon ? 0.5 : 1.0));
+      const totalDmg = Math.max(1, Math.round((physDmg + cutDmg) * pen.dmgDealtMult));
+
+      if (mob.shield > 0) {
+        const ab = Math.min(mob.shield, totalDmg);
+        mob.shield -= ab;
+        mob.hp -= (totalDmg - ab);
+      } else {
+        mob.hp -= totalDmg;
+      }
+      mob.hitFlash = 0.13;
+
+      if (!isDragon && !isProc) SFX.playSlash(isCrit);
+
+      // 飘字（越级压制显示暗灰，易伤/暴击高亮）
+      const color = pen.suppressed ? '#94a3b8' : (isDragon ? '#5eead4' : (mob.vulnTimer > 0 ? '#c084fc' : (isCrit ? '#fbbf24' : '#f8fafc')));
+      const prefix = pen.suppressed ? '压制 ' : (isCrit ? '暴击 ' : '');
+      this.spawnFloatText(mob.x + rand(-16, 16), mob.y - mob.radius - 10, prefix + totalDmg.toLocaleString(), color, isCrit ? 18 : 13, isCrit);
+
+      // 吸血
+      const heal = Math.round(totalDmg * st.lifesteal * lifestealMult);
+      if (heal > 0 && this.player.hp < st.maxHp) {
+        this.player.hp = Math.min(st.maxHp, this.player.hp + heal);
+      }
+
+      // 机制联动触发
+      if (!isProc && mob.hp > 0) {
+        // 感电 + 暴击 -> 苍雷超载关键被动 / 感电爆裂
+        if (isCrit && mob.shockTimer > 0) {
+          if (this.keystone === 'key_thunder_lord') {
+            this.reduceAllCooldowns(0.65);
+            this.spawnEffect('sky_thunder', mob.x, mob.y, { radius: 95, color: '#38bdf8' });
+            this.mobs.slice().forEach(o => {
+              if (dist(mob.x, mob.y, o.x, o.y) - o.radius <= 95) this.dealDamageToMob(o, 1.15, 0.3, 0.3, { isProc: true, isDragon: true });
+            });
+          }
+        }
+        // 九霄连锁暗金威能
+        const chainVal = this.getAspectVal('aspect_chain_arc');
+        if (chainVal > 0 && mob.shockTimer > 0 && Math.random() < 0.45) {
+          this.triggerChainLightning(mob, chainVal / 100);
+          this.reduceAllCooldowns(0.35);
+        }
+        // 血爆连锁暗金威能
+        const bleedDetVal = this.getAspectVal('aspect_bleed_detonate');
+        if (bleedDetVal > 0 && isCrit && mob.bleedTimer > 0 && this.player.bleedDetonateCd <= 0) {
+          this.player.bleedDetonateCd = 1.2;
+          this.spawnEffect('blood_nova', mob.x, mob.y, { radius: 145, color: '#f43f5e' });
+          this.mobs.slice().forEach(o => {
+            if (dist(mob.x, mob.y, o.x, o.y) - o.radius <= 145) {
+              this.applyBleed(o, mob.bleedDps, 4.0);
+              this.dealDamageToMob(o, bleedDetVal / 100, 0.4, 0.4, { isProc: true });
+            }
+          });
+        }
+        // 麻痹戒效
+        if (this.hasSpecialEffect('paralyze') && Math.random() < 0.12) {
+          mob.stunTimer = Math.max(mob.stunTimer, mob.isBoss ? 0.8 : 1.5);
+          this.spawnEffect('paralyze_ring', mob.x, mob.y, { radius: mob.radius + 16, color: '#38bdf8' });
+        }
+      }
+
+      if (mob.hp <= 0) this.onMobKilled(mob);
+    }
+
+    reduceAllCooldowns(sec) {
+      const cds = this.player.skillCds;
+      Object.keys(cds).forEach(k => { if (cds[k] > 0) cds[k] = Math.max(0, cds[k] - sec); });
     }
 
     triggerChainLightning(firstMob, mult) {
       const hitIds = new Set([firstMob.id]);
       let curr = firstMob;
-      const points = [{ x: curr.x, y: curr.y }];
-      this.dealDamageToMob(curr, mult, 0.5, 0.4, '雷链', { isProc: true, isDragon: true });
-
+      const pts = [{ x: curr.x, y: curr.y }];
+      this.dealDamageToMob(curr, mult, 0.3, 0.3, { isProc: true, isDragon: true });
       for (let hop = 0; hop < 4; hop++) {
-        let nextMob = null, bestD = 230;
+        let nextMob = null, bestD = 220;
         for (const m of this.mobs) {
           if (hitIds.has(m.id) || m.hp <= 0) continue;
           const d = dist(curr.x, curr.y, m.x, m.y);
@@ -1289,232 +1618,142 @@
         }
         if (!nextMob) break;
         hitIds.add(nextMob.id);
-        points.push({ x: nextMob.x, y: nextMob.y });
-        this.dealDamageToMob(nextMob, mult * 0.85, 0.4, 0.3, '雷链', { isProc: true, isDragon: true });
+        pts.push({ x: nextMob.x, y: nextMob.y });
+        this.applyShock(nextMob, 4.0);
+        this.dealDamageToMob(nextMob, mult * 0.82, 0.3, 0.3, { isProc: true, isDragon: true });
         curr = nextMob;
       }
-      if (points.length >= 2) {
-        this.spawnEffect('chain_lightning', points[0].x, points[0].y, { points, color: '#5eead4' });
-      }
+      if (pts.length >= 2) this.spawnEffect('chain_lightning', pts[0].x, pts[0].y, { points: pts, color: '#5eead4' });
     }
 
-    performBasicAttack(target) {
-      const p = this.player;
-      const baseInterval = 0.62;
-      p.atkCd = Math.max(0.15, baseInterval / (1 + this.stats.atkSpd));
-      p.facing = Math.atan2(target.y - p.y, target.x - p.x);
-      p.swingAnim = 1.0;
-      p.swingType = 'normal';
-      p.hitCounter = (p.hitCounter || 0) + 1;
-
-      const app = this.getActiveAppearance();
-      const slashCol = app.weapon.trail || this.getWeaponGlowColor();
-      const cleaveR = 55 * (1 + this.getNodeRank('basic_atk') * 0.08);
-      this.spawnEffect('slash_arc', p.x, p.y, { angle: p.facing, radius: 76, color: slashCol });
-
-      let hitCount = 0;
-      this.mobs.slice().forEach(m => {
-        if (m.id === target.id || (hitCount < 4 && dist(target.x, target.y, m.x, m.y) < cleaveR + m.radius)) {
-          this.dealDamageToMob(m, 1.0, 1.0, 1.0, null);
-          hitCount++;
-        }
-      });
-
-      // 终极关键被动【血影修罗】：每第 4 次普攻召唤血影残像同步挥出双倍全额斩击！
-      if (this.getNodeRank('key_shadow') > 0 && p.hitCounter % 4 === 0 && target.hp > 0) {
-        this.afterimages.push({
-          x: p.x + Math.cos(p.facing + 0.5) * 26,
-          y: p.y + Math.sin(p.facing + 0.5) * 26,
-          facing: p.facing,
-          alpha: 0.85,
-          color: '#f43f5e',
-        });
-        this.spawnEffect('slash_arc', p.x, p.y, { angle: p.facing, radius: 98, color: '#f43f5e' });
-        this.dealDamageToMob(target, 2.0, 1.8, 1.5, '血影连斩', { isProc: true });
-      }
-    }
-
-    dealDamageToMob(mob, atkMult, cutMult, lifestealMult, tag, opts = {}) {
-      if (!mob || mob.hp <= 0) return;
-      const st = this.stats;
-      const isDragon = !!opts.isDragon;
-      const isProc = !!opts.isProc;
-      const extraCrit = opts.extraCrit || 0;
-
-      const isCrit = Math.random() < Math.min(1, st.critRate + extraCrit);
-      const bossMult = mob.isBoss ? (1 + st.bossDmgPct) : 1.0;
-      const rawAtk = st.atk * atkMult * bossMult * rand(0.92, 1.08);
-      const mitigated = Math.max(rawAtk * 0.22, rawAtk - mob.def * 0.52);
-      const physDmg = Math.round(mitigated * (isCrit ? st.critDmg : 1.0));
-
-      // 暗金威能【破界切割】：暴击增幅切割并附带百分比斩杀真伤
-      let finalCutMult = cutMult;
-      let executeDmg = 0;
-      const trueCutVal = this.getAspectVal('true_cut');
-      if (isCrit && trueCutVal > 0) {
-        finalCutMult *= (trueCutVal / 100);
-        executeDmg = Math.min(st.atk * 5, Math.round(mob.hp * 0.02));
-      }
-
-      const cutDmg = Math.round(st.cutDmg * finalCutMult * (isDragon ? 0.65 : 1.0)) + executeDmg;
-      const totalDmg = Math.max(1, physDmg + cutDmg);
-
-      mob.hp -= totalDmg;
-      mob.hitFlash = 0.14;
-
-      if (!isDragon && !isProc) SFX.playSlash(isCrit);
-
-      // 飘字
-      const color = isDragon ? '#5eead4' : (isCrit ? '#fbbf24' : '#f8fafc');
-      const label = (isCrit ? '暴击 ' : '') + totalDmg.toLocaleString();
-      this.spawnFloatText(mob.x + rand(-18, 18), mob.y - mob.radius - 10, label, color, isCrit ? 19 : 14, isCrit);
-      if (cutDmg >= 80 && Math.random() < 0.65) {
-        this.spawnFloatText(mob.x + rand(-24, 24), mob.y - mob.radius + 6, `切割+${cutDmg}`, '#f43f5e', 11, false);
-      }
-
-      // 吸血
-      const heal = Math.round(totalDmg * st.lifesteal * lifestealMult);
-      if (heal > 0 && this.player.hp < st.maxHp) {
-        this.player.hp = Math.min(st.maxHp, this.player.hp + heal);
-        if (heal >= st.maxHp * 0.03) {
-          this.spawnFloatText(this.player.x + rand(-12, 12), this.player.y - 36, `+${heal}`, '#4ade80', 12, false);
-        }
-      }
-
-      // 触发型装备特效与暗金威能（防止递归无限触发，仅非 proc 攻击触发）
-      if (!isProc && mob.hp > 0) {
-        // 1. 狂雷疾风威能叠层
-        if (this.getAspectVal('gale_fury') > 0) {
-          const prev = this.player.galeStacks;
-          this.player.galeStacks = Math.min(10, prev + 1);
-          this.player.galeTimer = 5.0;
-          if (this.player.galeStacks !== prev) this.recalcStats(false);
-        }
-        // 2. 九霄雷链暗金威能
-        const chainVal = this.getAspectVal('chain_lightning');
-        if (chainVal > 0 && Math.random() < 0.32) {
-          this.triggerChainLightning(mob, chainVal / 100);
-        }
-        // 3. 终极关键被动【苍雷主宰】：22% 降下 200% 苍雷天罚
-        if (this.getNodeRank('key_thunder') > 0 && Math.random() < 0.22) {
-          this.triggerSkyThunder(mob.x, mob.y, 2.0, 0.4);
-        }
-        // 4. 经典传奇【麻痹戒效】
-        if (this.hasSpecialEffect('paralyze') && Math.random() < 0.14) {
-          mob.stunTimer = Math.max(mob.stunTimer, mob.isBoss ? 0.9 : 1.6);
-          this.spawnEffect('paralyze_ring', mob.x, mob.y, { radius: mob.radius + 18, color: '#38bdf8' });
-          this.spawnFloatText(mob.x, mob.y - mob.radius - 26, '⚡麻痹!', '#38bdf8', 13, true);
-        }
-      }
-
-      if (mob.hp <= 0) {
-        this.onMobKilled(mob);
-      }
-    }
-
+    // ========================================================
+    // 击杀结算（气氛组连杀爽感 / 词缀精英熔火自爆与紫橙红装 / Boss 唯一稀有暗金！）
+    // ========================================================
     onMobKilled(mob) {
       const idx = this.mobs.findIndex(m => m.id === mob.id);
       if (idx !== -1) this.mobs.splice(idx, 1);
 
       const p = this.player;
-      const wasFirstBoss = mob.isBoss && p.bossKills === 0;
       p.kills++;
+      if (mob.isElite) p.eliteKills++;
       if (mob.isBoss) p.bossKills++;
 
-      this.spawnEffect('mob_death', mob.x, mob.y, { color: mob.color, radius: mob.radius * 1.8 });
+      // 割草连杀计数 + 击杀回声痕能量！
+      this.comboCount++;
+      this.comboTimer = 4.5;
+      this.gainEnergy(mob.role === 'fodder' ? 5 : 15);
 
-      // 暗金威能【血怒爆裂】：击杀引爆猩红血爆冲击波并回血
-      const bloodNovaVal = this.getAspectVal('blood_nova');
-      if (bloodNovaVal > 0) {
-        this.spawnEffect('blood_nova', mob.x, mob.y, { radius: 135, color: '#f43f5e' });
-        p.hp = Math.min(this.stats.maxHp, p.hp + Math.round(this.stats.maxHp * 0.06));
-        this.mobs.slice().forEach(other => {
-          if (dist(mob.x, mob.y, other.x, other.y) - other.radius <= 135) {
-            this.dealDamageToMob(other, bloodNovaVal / 100, 0.8, 0.6, '血爆', { isProc: true });
+      if (this.comboCount % 12 === 0) {
+        const frenzyVal = this.getAspectVal('aspect_kill_frenzy');
+        if (frenzyVal > 0) {
+          p.energy = 100;
+          this.spawnEffect('dragon_roar', p.x, p.y, { radius: 240, color: '#fde047' });
+          this.mobs.slice().forEach(o => {
+            if (dist(p.x, p.y, o.x, o.y) - o.radius <= 240) this.dealDamageToMob(o, frenzyVal / 100, 0.5, 0.5, { isProc: true });
+          });
+          this.spawnFloatText(p.x, p.y - 58, `✦ ${this.comboCount}连杀·星辉爆破!`, '#fde047', 16, true);
+        }
+      }
+
+      // 终极关键被动【鲜血狂潮】：击杀流血怪引发范围血爆并传染流血！
+      if (this.keystone === 'key_bleed_boom' && mob.bleedTimer > 0) {
+        this.spawnEffect('blood_nova', mob.x, mob.y, { radius: 145, color: '#f43f5e' });
+        this.mobs.slice().forEach(o => {
+          if (dist(mob.x, mob.y, o.x, o.y) - o.radius <= 145) {
+            this.applyBleed(o, Math.max(mob.bleedDps, this.stats.atk * 0.6), 4.0);
+            this.dealDamageToMob(o, 0.85, 0.3, 0.3, { isProc: true });
           }
         });
       }
 
-      // 暗金威能【至尊寻宝】：击杀精英/Boss 缩减全部技能冷却 25%
-      if ((mob.isBoss || mob.isElite) && this.getAspectVal('fortune_hunter') > 0) {
-        Object.keys(p.skillCds).forEach(k => { p.skillCds[k] *= 0.75; });
+      // 精英【熔火】词缀：死后 1.55 秒原地点燃高伤熔火自爆！
+      if (mob.isElite && mob.affixes && mob.affixes.includes('molten')) {
+        this.hazards.push({ kind: 'molten', x: mob.x, y: mob.y, radius: 110, timer: 1.55, duration: 1.55, dmg: mob.atk * 2.1, color: '#fb923c' });
       }
 
-      this.gainExp(mob.exp);
-      const goldGain = Math.round(mob.gold * rand(0.85, 1.25));
-      this.spawnDrop(mob.x + rand(-22, 22), mob.y + rand(-22, 22), 'gold', { amount: goldGain });
-      if (mob.ore > 0) {
-        this.spawnDrop(mob.x + rand(-26, 26), mob.y + rand(-26, 26), 'ore', { amount: mob.ore });
+      // 超频永动威能：杀精英缩减终极技冷却
+      if (mob.isElite) {
+        const ovVal = this.getAspectVal('aspect_overdrive_cd');
+        if (ovVal > 0) {
+          ['ult_kaitian', 'ult_overdrive'].forEach(u => {
+            if (p.skillCds[u] > 0) p.skillCds[u] *= (1 - ovVal / 100);
+          });
+        }
       }
+
+      this.spawnEffect('mob_death', mob.x, mob.y, { color: mob.color, radius: mob.radius * 1.7 });
+      this.gainExp(mob.exp);
 
       const map = D.MAP_BY_ID[this.currentMapId];
-      if (mob.isBoss) {
-        const dropCount = randInt(5, 7);
-        const uniqueChance = wasFirstBoss ? 1.0 : Math.min(0.88, 0.48 + this.stats.dropRate * 0.25);
-        const dropsUnique = Math.random() < uniqueChance;
 
+      // 掉落分级（严格区分气氛组 / 词缀精英 / Boss 专属暗金！）
+      if (mob.isBoss) {
+        this.spawnDrop(mob.x + rand(-20, 20), mob.y + rand(-20, 20), 'gold', { amount: Math.round(mob.gold * rand(0.9, 1.2)) });
+        this.spawnDrop(mob.x + rand(-25, 25), mob.y + rand(-25, 25), 'ore', { amount: mob.ore });
+
+        // 暗金装备唯一掉落源：基础 15% + 隐形保底每次 +14%（最多 7 次必出！）
+        const uniqueChance = Math.min(1.0, 0.15 + p.bossPity * 0.14);
+        const gotUnique = Math.random() < uniqueChance;
+        if (gotUnique) p.bossPity = 0;
+        else p.bossPity++;
+
+        const dropCount = randInt(4, 5);
         for (let i = 0; i < dropCount; i++) {
-          let forcedRar = null;
-          if (i === 0 && dropsUnique) forcedRar = 6; // 暗金巨型光柱！
-          else if (i === 0) forcedRar = Math.random() < 0.45 ? 5 : 4;
-          else if (i === 1) forcedRar = Math.random() < 0.55 ? 4 : 3;
-          else if (i === 2) forcedRar = 3;
-          const dropTier = clamp(map.tier + (Math.random() < 0.25 ? 1 : 0), 1, 8);
-          const item = this.generateItem(dropTier, forcedRar);
+          let rar = null;
+          if (i === 0 && gotUnique) rar = 6; // 稀有暗金！
+          else if (i === 0) rar = Math.random() < 0.35 ? 5 : 4;
+          else if (i === 1) rar = Math.random() < 0.50 ? 4 : 3;
+          else rar = Math.random() < 0.50 ? 3 : 2;
+          const item = this.generateItem(map.tier, rar);
           const ang = (Math.PI * 2 * i) / dropCount + rand(-0.2, 0.2);
-          const distR = rand(38, 95);
-          this.spawnDrop(mob.x + Math.cos(ang) * distR, mob.y + Math.sin(ang) * distR, 'item', { item });
+          this.spawnDrop(mob.x + Math.cos(ang) * rand(40, 88), mob.y + Math.sin(ang) * rand(40, 88), 'item', { item });
         }
 
         this.bossTimers[map.id] = map.bossRespawn;
-        this.addLog(`★ 成功斩杀红名领主【${mob.name}】！满地极品光柱已掉落！`, '#fbbf24');
+        this.addLog(
+          gotUnique
+            ? `♛ 奇迹降临！斩杀【${mob.name}】爆出稀有暗金神装！`
+            : `★ 成功斩杀红名领主【${mob.name}】！（暗金保底蓄能 ${p.bossPity}/6，下次爆率 ${Math.min(100, Math.round((0.15 + p.bossPity * 0.14) * 100))}%）`,
+          gotUnique ? '#e6b35a' : '#fbbf24'
+        );
 
         if (map.index === this.unlockedMapIdx && map.index < D.MAPS.length - 1) {
           this.unlockedMapIdx = map.index + 1;
           const nextMap = D.MAPS[this.unlockedMapIdx];
-          this.addLog(`✦ 突破成功！新区域【${nextMap.name}】已解锁！`, '#5eead4');
-          this.pushAnnouncement(`新地图解锁 · ${nextMap.name}`, `已击杀 ${mob.name}，前往更强魔域打宝！`, '#5eead4');
+          this.addLog(`✦ 地图解锁：【${nextMap.name}】(${nextMap.sub}) 已开放！`, '#5eead4');
+          this.pushAnnouncement(`新地图解锁 · ${nextMap.name}`, nextMap.sub, '#5eead4');
           this.emit('mapUnlocked', nextMap);
         }
       } else if (mob.isElite) {
-        const count = Math.random() < 0.45 ? 2 : 1;
-        for (let i = 0; i < count; i++) {
-          let forcedRar = null;
-          if (i === 0 && Math.random() < 0.08 * (1 + this.stats.dropRate)) forcedRar = 6;
-          else forcedRar = Math.random() < 0.25 ? 3 : (Math.random() < 0.65 ? 2 : null);
-          const item = this.generateItem(map.tier, forcedRar);
+        // 词缀精英：必掉黑铁矿 + 金币 + 1~2 件蓝/紫/橙/红高阶装（0% 暗金！）
+        this.spawnDrop(mob.x + rand(-18, 18), mob.y + rand(-18, 18), 'gold', { amount: Math.round(mob.gold * rand(0.9, 1.2)) });
+        this.spawnDrop(mob.x + rand(-22, 22), mob.y + rand(-22, 22), 'ore', { amount: mob.ore });
+        const cnt = Math.random() < 0.45 ? 2 : 1;
+        for (let i = 0; i < cnt; i++) {
+          const r = Math.random();
+          const rar = r < 0.06 ? 5 : (r < 0.24 ? 4 : (r < 0.62 ? 3 : 2));
+          const item = this.generateItem(map.tier, rar);
           this.spawnDrop(mob.x + rand(-34, 34), mob.y + rand(-34, 34), 'item', { item });
         }
       } else {
-        const chance = 0.26 * (1 + this.stats.dropRate * 0.35);
-        if (Math.random() < chance) {
-          const item = this.generateItem(map.tier, null);
-          this.spawnDrop(mob.x + rand(-24, 24), mob.y + rand(-24, 24), 'item', { item });
+        // 气氛组小怪：少量金币 + 仅 7% 低阶装，绝不掉暗金！
+        if (Math.random() < 0.45) this.spawnDrop(mob.x, mob.y, 'gold', { amount: Math.round(mob.gold * rand(0.85, 1.2)) });
+        if (Math.random() < 0.07) {
+          const rar = Math.random() < 0.2 ? 2 : (Math.random() < 0.55 ? 1 : 0);
+          this.spawnDrop(mob.x, mob.y, 'item', { item: this.generateItem(map.tier, rar) });
         }
       }
     }
 
     spawnDrop(x, y, type, data) {
       const map = D.MAP_BY_ID[this.currentMapId];
-      this.drops.push({
-        id: nextId('drop'),
-        x: clamp(x, 40, map.width - 40),
-        y: clamp(y, 40, map.height - 40),
-        type,
-        data,
-        age: 0,
-        ttl: 95,
-      });
+      this.drops.push({ id: nextId('drop'), x: clamp(x, 40, map.width - 40), y: clamp(y, 40, map.height - 40), type, data, age: 0, ttl: 95 });
       if (type === 'item') {
         const item = data.item;
-        const rar = item.rarity;
-        if (rar >= 2) SFX.playLoot(rar);
-        if (rar === 6) {
+        if (item.rarity >= 2) SFX.playLoot(item.rarity);
+        if (item.rarity === 6) {
           const aspName = item.aspect && D.ASPECT_MAP[item.aspect.id] ? D.ASPECT_MAP[item.aspect.id].name : '';
-          this.addLog(`♛ 暗金神光降世！【${item.name}】附带威能「${aspName}」！`, '#e6b35a');
-          this.pushAnnouncement(`暗金降临 · ${item.name}`, `携带威能：${aspName}`, '#e6b35a');
-        } else if (rar >= 4) {
-          this.addLog(`★ 极品爆落！【${D.RARITIES[rar].name}·${item.name}】冲天光柱显现！`, D.RARITIES[rar].color);
+          this.pushAnnouncement(`♛ 暗金神装降世 · ${item.name}`, `携带机制威能：${aspName}`, '#e6b35a');
         }
       }
     }
@@ -1525,19 +1764,15 @@
 
       if (drop.type === 'gold') {
         this.player.gold += drop.data.amount;
-        this.spawnFloatText(drop.x, drop.y - 12, `+${drop.data.amount} 金币`, '#facc15', 11, false);
-        SFX.playPickup();
       } else if (drop.type === 'ore') {
         this.player.ore += drop.data.amount;
-        this.spawnFloatText(drop.x, drop.y - 12, `+${drop.data.amount} 黑铁矿`, '#94a3b8', 11, false);
+        this.spawnFloatText(drop.x, drop.y - 12, `+${drop.data.amount} 黑铁矿`, '#5eead4', 11, false);
         SFX.playPickup();
       } else if (drop.type === 'item') {
         const item = drop.data.item;
-        // 拾取即自动解锁对应外观图鉴！
         if (item.slot === 'weapon' || item.slot === 'armor' || item.slot === 'helmet') {
           this.unlockAppearance(item.slot, item.visualId || tierToVisual(item.slot, item.tier));
         }
-
         const cur = this.equipped[item.slot];
         const isUpgrade = (!cur || item.score > cur.score) && item.reqLv <= this.player.lv;
 
@@ -1545,46 +1780,34 @@
           this.equipped[item.slot] = item;
           if (cur) {
             if (cur.rarity <= this.auto.autoSalvageBelow && !cur.locked && cur.rarity < 6) {
-              const v = this.salvageValue(cur);
-              this.player.gold += v.gold;
-              this.player.ore += v.ore;
-            } else if (this.bag.length < this.bagCap) {
-              this.bag.push(cur);
-            }
+              const v = this.salvageValue(cur); this.player.gold += v.gold; this.player.ore += v.ore;
+            } else if (this.bag.length < this.bagCap) this.bag.push(cur);
           }
           this.recalcStats(false);
-          this.addLog(`自动换装：穿戴【${item.name}】战力提升！`, D.RARITIES[item.rarity].color);
           this.emit('inventoryChanged');
           SFX.playPickup();
           return;
         }
 
-        // 暗金装备绝不会在拾取时被自动回收！
-        const shouldAutoSalvage =
-          item.rarity < 6 && (
-            (this.auto.autoSalvageBelow >= 0 && item.rarity <= this.auto.autoSalvageBelow && !item.locked && !isUpgrade) ||
-            this.bag.length >= this.bagCap
-          );
+        const shouldAutoSalvage = item.rarity < 6 && (
+          (this.auto.autoSalvageBelow >= 0 && item.rarity <= this.auto.autoSalvageBelow && !item.locked && !isUpgrade) ||
+          this.bag.length >= this.bagCap
+        );
 
         if (shouldAutoSalvage) {
           const v = this.salvageValue(item);
-          this.player.gold += v.gold;
-          this.player.ore += v.ore;
-          this.spawnFloatText(this.player.x, this.player.y - 46, `自动回收 +${v.gold}金 +${v.ore}矿`, '#d9b872', 11, false);
-          SFX.playPickup();
+          this.player.gold += v.gold; this.player.ore += v.ore;
         } else {
           if (this.bag.length >= this.bagCap && item.rarity === 6) {
-            // 背包满时腾出一件最低品质非暗金装备给暗金！
             const lowIdx = this.bag.findIndex(x => x.rarity < 6 && !x.locked);
             if (lowIdx !== -1) {
               const v = this.salvageValue(this.bag[lowIdx]);
-              this.player.gold += v.gold;
-              this.player.ore += v.ore;
+              this.player.gold += v.gold; this.player.ore += v.ore;
               this.bag.splice(lowIdx, 1);
             }
           }
           this.bag.push(item);
-          this.spawnFloatText(drop.x, drop.y - 16, `获得 [${item.name}]`, D.RARITIES[item.rarity].color, item.rarity === 6 ? 15 : 12, item.rarity >= 4);
+          if (item.rarity >= 3) this.spawnFloatText(drop.x, drop.y - 16, `获得 [${item.name}]`, D.RARITIES[item.rarity].color, item.rarity === 6 ? 15 : 12, item.rarity >= 4);
           SFX.playPickup();
           this.emit('inventoryChanged');
         }
@@ -1595,7 +1818,7 @@
       const p = this.player;
       p.exp += amount;
       let leveled = false;
-      while (p.exp >= D.expForLevel(p.lv) && p.lv < 150) {
+      while (p.exp >= D.expForLevel(p.lv) && p.lv < 120) {
         p.exp -= D.expForLevel(p.lv);
         p.lv += 1;
         leveled = true;
@@ -1604,31 +1827,27 @@
         this.recalcStats(true);
         SFX.playLevelUp();
         this.spawnEffect('level_up', p.x, p.y, { color: '#fbbf24', radius: 110 });
-        this.spawnFloatText(p.x, p.y - 54, `LEVEL UP! Lv.${p.lv} (+技能点)`, '#fbbf24', 19, true);
-        this.addLog(`✦ 共鸣突破！角色升至 Lv.${p.lv}，获得技能点（当前可用 ${this.getAvailableSkillPoints()} 点）！`, '#fbbf24');
+        this.spawnFloatText(p.x, p.y - 54, `LEVEL UP! Lv.${p.lv} (+1技能点)`, '#fbbf24', 19, true);
+        this.addLog(`✦ 升级 Lv.${p.lv}！获得 1 点技能点（可用 ${this.getAvailableSkillPoints()} 点，按 K 解锁新技能）！`, '#fbbf24');
         this.emit('skillTreeChanged');
       }
     }
 
     usePotion(manual = false) {
       const p = this.player;
-      if (p.potionCd > 0) return false;
-      if (p.hp >= this.stats.maxHp && p.mp >= this.stats.maxMp) return false;
-      const leechBoost = 1 + this.getNodeRank('util_leech') * 0.15;
-      p.potionCd = Math.max(0.8, 1.6 - this.getNodeRank('util_leech') * 0.15);
-      const hpHeal = Math.round(this.stats.maxHp * 0.42 * leechBoost);
-      const mpHeal = Math.round(this.stats.maxMp * 0.55);
-      p.hp = Math.min(this.stats.maxHp, p.hp + hpHeal);
-      p.mp = Math.min(this.stats.maxMp, p.mp + mpHeal);
+      if (p.potionCd > 0 || p.hp >= this.stats.maxHp) return false;
+      p.potionCd = 2.2;
+      const heal = Math.round(this.stats.maxHp * 0.40);
+      p.hp = Math.min(this.stats.maxHp, p.hp + heal);
       this.spawnEffect('heal_ring', p.x, p.y, { color: '#4ade80', radius: 46 });
-      this.spawnFloatText(p.x, p.y - 42, `+${hpHeal} HP`, '#4ade80', 13, false);
+      this.spawnFloatText(p.x, p.y - 42, `+${heal} HP`, '#4ade80', 13, false);
       if (manual) SFX.playPickup();
       return true;
     }
 
     dash(angle = null) {
       const p = this.player;
-      if (p.dashCd > 0) return false;
+      if (p.dashCd > 0 || p.freezeTimer > 0) return false;
       const map = D.MAP_BY_ID[this.currentMapId];
       const dir = angle !== null ? angle : p.facing;
       const startX = p.x, startY = p.y;
@@ -1636,18 +1855,11 @@
       const destY = clamp(p.y + Math.sin(dir) * 165, 36, map.height - 36);
       for (let i = 0; i < 4; i++) {
         const t = i / 4;
-        this.afterimages.push({
-          x: startX + (destX - startX) * t,
-          y: startY + (destY - startY) * t,
-          facing: dir,
-          alpha: 0.55 - i * 0.1,
-          color: '#5eead4',
-        });
+        this.afterimages.push({ x: startX + (destX - startX) * t, y: startY + (destY - startY) * t, facing: dir, alpha: 0.55 - i * 0.1, color: '#5eead4' });
       }
-      p.x = destX;
-      p.y = destY;
-      p.dashCd = 1.8;
-      p.invulnTimer = 0.35;
+      const cloneVal = this.getAspectVal('aspect_blink_echo');
+      if (cloneVal > 0) this.spawnShadowClone(startX, startY, dir, cloneVal / 100);
+      p.x = destX; p.y = destY; p.dashCd = 2.0; p.invulnTimer = 0.35; p.rootTimer = 0;
       SFX.playSkill('blink');
       return true;
     }
@@ -1660,8 +1872,7 @@
       if (wEnh >= 7)  return '#5eead4';
       if (wEnh >= 4)  return '#38bdf8';
       const w = this.equipped.weapon;
-      if (w && w.rarity >= 4) return D.RARITIES[w.rarity].color;
-      return '#d9b872';
+      return w && w.rarity >= 4 ? D.RARITIES[w.rarity].color : '#d9b872';
     }
 
     // ========================================================
@@ -1670,109 +1881,112 @@
     update(dt, input) {
       dt = Math.min(dt, 0.05);
       this.time += dt;
-
-      if (this.hitStop > 0) {
-        this.hitStop -= dt;
-        return;
-      }
-      if (this.screenShake > 0) {
-        this.screenShake = Math.max(0, this.screenShake - dt * 28);
-      }
+      if (this.hitStop > 0) { this.hitStop -= dt; return; }
+      if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - dt * 28);
 
       const p = this.player;
       const map = D.MAP_BY_ID[this.currentMapId];
 
+      // 冷却与状态计时
       if (p.atkCd > 0) p.atkCd = Math.max(0, p.atkCd - dt);
       if (p.dashCd > 0) p.dashCd = Math.max(0, p.dashCd - dt);
       if (p.potionCd > 0) p.potionCd = Math.max(0, p.potionCd - dt);
       if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
       if (p.reviveCd > 0) p.reviveCd = Math.max(0, p.reviveCd - dt);
+      if (p.freezeTimer > 0) p.freezeTimer = Math.max(0, p.freezeTimer - dt);
+      if (p.rootTimer > 0) p.rootTimer = Math.max(0, p.rootTimer - dt);
+      if (p.unstoppableTimer > 0) p.unstoppableTimer = Math.max(0, p.unstoppableTimer - dt);
+      if (p.siphonBuffTimer > 0) p.siphonBuffTimer = Math.max(0, p.siphonBuffTimer - dt);
+      if (p.bleedDetonateCd > 0) p.bleedDetonateCd = Math.max(0, p.bleedDetonateCd - dt);
       if (p.swingAnim > 0) p.swingAnim = Math.max(0, p.swingAnim - dt * 4.2);
 
-      // 狂雷疾风威能层数衰减
-      if (p.galeTimer > 0) {
-        p.galeTimer = Math.max(0, p.galeTimer - dt);
-        if (p.galeTimer === 0 && p.galeStacks > 0) {
-          p.galeStacks = 0;
-          this.recalcStats(false);
-        }
+      if (this.comboTimer > 0) {
+        this.comboTimer = Math.max(0, this.comboTimer - dt);
+        if (this.comboTimer === 0) this.comboCount = 0;
       }
 
-      // 鎏金圣盾威能周期生成
-      const shieldVal = this.getAspectVal('resonance_shield');
-      if (shieldVal > 0) {
-        p.shieldCd = Math.max(0, (p.shieldCd || 0) - dt);
-        if (p.shieldCd <= 0) {
-          p.shieldCd = 8.0;
-          const hadShield = p.shield > 0;
-          p.shield = Math.round(this.stats.maxHp * (shieldVal / 100));
-          if (!hadShield) this.recalcStats(false);
-          this.spawnEffect('shield_pulse', p.x, p.y, { radius: 44, color: '#e6b35a' });
-        }
+      if (p.sparkTimer > 0) {
+        p.sparkTimer = Math.max(0, p.sparkTimer - dt);
+        if (p.sparkTimer === 0 && p.sparkStacks > 0) { p.sparkStacks = 0; this.recalcStats(false); }
       }
-
+      if (p.shoutBuffTimer > 0) {
+        p.shoutBuffTimer = Math.max(0, p.shoutBuffTimer - dt);
+        if (p.shoutBuffTimer === 0) this.recalcStats(false);
+      }
       if (p.dragonBuffTimer > 0) {
         p.dragonBuffTimer = Math.max(0, p.dragonBuffTimer - dt);
         if (p.dragonBuffTimer === 0) this.recalcStats(false);
       }
-
-      Object.keys(p.skillCds).forEach(k => {
-        if (p.skillCds[k] > 0) p.skillCds[k] = Math.max(0, p.skillCds[k] - dt);
-      });
-
-      const mpRegenMult = 1 + this.getNodeRank('mast_cdr') * 0.30;
-      p.mp = Math.min(this.stats.maxMp, p.mp + (map.safe ? 60 : 9 * mpRegenMult) * dt);
-      if (map.safe) {
-        p.hp = Math.min(this.stats.maxHp, p.hp + this.stats.maxHp * 0.35 * dt);
-      } else {
-        const hpRegenMult = 1 + this.getNodeRank('util_leech') * 0.15;
-        p.hp = Math.min(this.stats.maxHp, p.hp + this.stats.maxHp * 0.012 * hpRegenMult * dt);
+      if (p.overdriveTimer > 0) {
+        p.overdriveTimer = Math.max(0, p.overdriveTimer - dt);
+        if (this.getSkillBranch('ult_overdrive') === 'A') p.energy = 100;
+        if (this.getSkillBranch('ult_overdrive') === 'B' && !map.safe) {
+          p.overdriveTick -= dt;
+          if (p.overdriveTick <= 0) {
+            p.overdriveTick = 0.55;
+            for (let i = 0; i < 3; i++) {
+              const cand = this.mobs.filter(m => dist(p.x, p.y, m.x, m.y) <= 340);
+              if (cand.length > 0) {
+                const m = cand[randInt(0, cand.length - 1)];
+                this.spawnEffect('sky_thunder', m.x, m.y, { radius: 85, color: '#fbbf24' });
+                this.dealDamageToMob(m, 1.35, 0.5, 0.4, { isProc: true });
+              }
+            }
+          }
+        }
+        if (p.overdriveTimer === 0) this.recalcStats(false);
       }
 
-      // Boss 刷新后台计时
+      // 圣盾反震暗金威能
+      const shVal = this.getAspectVal('aspect_shield_nova');
+      if (shVal > 0) {
+        p.shieldCd = Math.max(0, (p.shieldCd || 0) - dt);
+        if (p.shieldCd <= 0) {
+          p.shieldCd = 8.0;
+          p.shield = Math.round(this.stats.maxHp * (shVal / 100));
+          p.freezeTimer = 0; p.rootTimer = 0;
+          this.triggerShieldNova();
+        }
+      }
+
+      Object.keys(p.skillCds).forEach(k => { if (p.skillCds[k] > 0) p.skillCds[k] = Math.max(0, p.skillCds[k] - dt); });
+
+      // 能量缓慢自然维持在 20（逼出真正的基础技产怒 → 核心技泄怒循环！）
+      if (p.energy < 20) p.energy = Math.min(20, p.energy + 4 * dt);
+      if (map.safe) p.hp = Math.min(this.stats.maxHp, p.hp + this.stats.maxHp * 0.35 * dt);
+      else p.hp = Math.min(this.stats.maxHp, p.hp + this.stats.maxHp * 0.006 * dt);
+
+      // Boss 后台刷新计时
       D.MAPS.forEach(m => {
-        if (!m.safe && m.index <= this.unlockedMapIdx) {
-          if (this.bossTimers[m.id] > 0) {
-            this.bossTimers[m.id] = Math.max(0, this.bossTimers[m.id] - dt);
-            if (this.bossTimers[m.id] === 0) {
-              if (m.id === this.currentMapId) this.spawnBoss(m);
-              else this.addLog(`⚠ 【${m.name}】红名领主【${m.boss.name}】已刷新！`, '#f43f5e');
-            }
+        if (!m.safe && m.index <= this.unlockedMapIdx && this.bossTimers[m.id] > 0) {
+          this.bossTimers[m.id] = Math.max(0, this.bossTimers[m.id] - dt);
+          if (this.bossTimers[m.id] === 0) {
+            if (m.id === this.currentMapId) this.spawnBoss(m);
+            else this.addLog(`⚠ 【${m.name}】红名领主【${m.boss.name}】已刷新！`, '#f43f5e');
           }
         }
       });
 
-      if (this.auto.enabled && !map.safe) {
-        if (p.hp / this.stats.maxHp <= this.auto.autoPotionHp || p.mp / this.stats.maxMp <= this.auto.autoPotionMp) {
-          this.usePotion(false);
-        }
-      }
+      if (this.auto.enabled && !map.safe && p.hp / this.stats.maxHp <= this.auto.autoPotionHp) this.usePotion(false);
 
-      let moveX = input ? input.moveX : 0;
-      let moveY = input ? input.moveY : 0;
+      // 移动与受控判断（冰冻/禁锢）
+      const canMove = p.freezeTimer <= 0 && p.rootTimer <= 0;
+      let moveX = input ? input.moveX : 0, moveY = input ? input.moveY : 0;
       const manualMoving = Math.abs(moveX) > 0.01 || Math.abs(moveY) > 0.01;
 
-      if (manualMoving) {
+      if (!canMove) {
+        p.vx = 0; p.vy = 0;
+      } else if (manualMoving) {
         p.moveTarget = null;
         const len = Math.hypot(moveX, moveY);
-        moveX /= len; moveY /= len;
-        p.vx = moveX * this.stats.moveSpeed;
-        p.vy = moveY * this.stats.moveSpeed;
+        p.vx = (moveX / len) * this.stats.moveSpeed;
+        p.vy = (moveY / len) * this.stats.moveSpeed;
         p.facing = Math.atan2(moveY, moveX);
         p.walkPhase += dt * 11;
       } else if (p.moveTarget) {
-        const dx = p.moveTarget.x - p.x;
-        const dy = p.moveTarget.y - p.y;
-        const d = Math.hypot(dx, dy);
-        if (d < 10) {
-          p.moveTarget = null;
-          p.vx = 0; p.vy = 0;
-        } else {
-          p.vx = (dx / d) * this.stats.moveSpeed;
-          p.vy = (dy / d) * this.stats.moveSpeed;
-          p.facing = Math.atan2(dy, dx);
-          p.walkPhase += dt * 11;
-        }
+        const dx = p.moveTarget.x - p.x, dy = p.moveTarget.y - p.y, d = Math.hypot(dx, dy);
+        if (d < 10) { p.moveTarget = null; p.vx = 0; p.vy = 0; }
+        else { p.vx = (dx / d) * this.stats.moveSpeed; p.vy = (dy / d) * this.stats.moveSpeed; p.facing = Math.atan2(dy, dx); p.walkPhase += dt * 11; }
       } else if (this.auto.enabled && !map.safe) {
         this.updateAutoAI(dt, map);
       } else {
@@ -1782,112 +1996,103 @@
       p.x = clamp(p.x + p.vx * dt, 36, map.width - 36);
       p.y = clamp(p.y + p.vy * dt, 36, map.height - 36);
 
-      if (!this.auto.enabled && !map.safe && p.atkCd <= 0) {
-        const tgt = this.getMobById(p.targetId) || this.findNearestMob(p.x, p.y, 85);
-        if (tgt && dist(p.x, p.y, tgt.x, tgt.y) <= 68 + tgt.radius) {
-          this.performBasicAttack(tgt);
-        }
+      // 手动模式下近身自动用已装配的基础技挥砍
+      if (!this.auto.enabled && !map.safe && p.atkCd <= 0 && p.freezeTimer <= 0) {
+        const basicId = this.hotbar.find(id => id && D.ACTIVE_SKILL_MAP[id] && D.ACTIVE_SKILL_MAP[id].cluster === 'basic') || 'basic_slash';
+        const sk = D.ACTIVE_SKILL_MAP[basicId];
+        const tgt = this.getMobById(p.targetId) || this.findNearestMob(p.x, p.y, sk.range + 20);
+        if (tgt && dist(p.x, p.y, tgt.x, tgt.y) <= sk.range + tgt.radius) this.castSkill(basicId);
       }
 
-      // 更新主副苍雷青龙
+      // 更新主副青龙、影分身、飞行剑刃、地面领域、精英词缀预警、延迟余震
       this.updateDragonEntity(this.dragon, dt, map, 0);
-      if (this.dragon2.active) {
-        this.updateDragonEntity(this.dragon2, dt, map, Math.PI);
-      }
-
-      // 更新影刃分身
+      if (this.dragon2.active) this.updateDragonEntity(this.dragon2, dt, map, Math.PI);
       this.updateClones(dt, map);
-
-      // 更新地面灼烧火海
+      this.updateProjectiles(dt, map);
       this.updateGroundZones(dt, map);
+      this.updateHazards(dt, map);
+      this.updatePendingAftershocks(dt);
 
+      // 怪物补刷（气氛组怪群 + 词缀精英）
       if (!map.safe) {
-        const normalCount = this.mobs.filter(m => !m.isBoss).length;
-        if (normalCount < map.maxMobs && Math.random() < dt * 1.4) {
-          const hasElites = this.mobs.filter(m => m.isElite).length;
-          this.spawnMob(map, hasElites < 3 && Math.random() < 0.25);
+        const fodderCnt = this.mobs.filter(m => m.role === 'fodder').length;
+        const eliteCnt = this.mobs.filter(m => m.role === 'elite').length;
+        if (fodderCnt < map.fodderTarget - 6 && Math.random() < dt * 1.6) {
+          this.spawnFodderPack(map, randInt(6, 8));
+        }
+        if (eliteCnt < map.eliteTarget && Math.random() < dt * 0.35) {
+          this.spawnElitePack(map);
         }
         this.updateMobs(dt, map);
       }
 
+      // 掉落拾取
       for (let i = this.drops.length - 1; i >= 0; i--) {
         const dr = this.drops[i];
         dr.age += dt;
         if (dr.age >= dr.ttl) { this.drops.splice(i, 1); continue; }
         const d = dist(p.x, p.y, dr.x, dr.y);
-        if (d < (this.auto.autoPickup ? 115 : 54)) {
+        if (d < (this.auto.autoPickup ? 125 : 54)) {
           if (d < 30) this.pickupDrop(dr);
-          else {
-            const ang = Math.atan2(p.y - dr.y, p.x - dr.x);
-            dr.x += Math.cos(ang) * 350 * dt;
-            dr.y += Math.sin(ang) * 350 * dt;
-          }
+          else { const ang = Math.atan2(p.y - dr.y, p.x - dr.x); dr.x += Math.cos(ang) * 380 * dt; dr.y += Math.sin(ang) * 380 * dt; }
         }
       }
 
-      for (let i = this.effects.length - 1; i >= 0; i--) {
-        this.effects[i].age += dt;
-        if (this.effects[i].age >= this.effects[i].duration) this.effects.splice(i, 1);
-      }
-      for (let i = this.afterimages.length - 1; i >= 0; i--) {
-        this.afterimages[i].alpha -= dt * 2.2;
-        if (this.afterimages[i].alpha <= 0) this.afterimages.splice(i, 1);
-      }
-      for (let i = this.floatTexts.length - 1; i >= 0; i--) {
-        this.floatTexts[i].age += dt;
-        this.floatTexts[i].y -= this.floatTexts[i].vy * dt;
-        if (this.floatTexts[i].age >= this.floatTexts[i].duration) this.floatTexts.splice(i, 1);
-      }
-      for (let i = this.announcements.length - 1; i >= 0; i--) {
-        this.announcements[i].age += dt;
-        if (this.announcements[i].age >= 3.8) this.announcements.splice(i, 1);
-      }
+      for (let i = this.effects.length - 1; i >= 0; i--) { this.effects[i].age += dt; if (this.effects[i].age >= this.effects[i].duration) this.effects.splice(i, 1); }
+      for (let i = this.afterimages.length - 1; i >= 0; i--) { this.afterimages[i].alpha -= dt * 2.2; if (this.afterimages[i].alpha <= 0) this.afterimages.splice(i, 1); }
+      for (let i = this.floatTexts.length - 1; i >= 0; i--) { const ft = this.floatTexts[i]; ft.age += dt; ft.y -= ft.vy * dt; if (ft.age >= ft.duration) this.floatTexts.splice(i, 1); }
+      for (let i = this.announcements.length - 1; i >= 0; i--) { this.announcements[i].age += dt; if (this.announcements[i].age >= 3.8) this.announcements.splice(i, 1); }
       this.ambientParticles.forEach(pt => {
-        pt.x += pt.vx * dt;
-        pt.y += pt.vy * dt;
+        pt.x += pt.vx * dt; pt.y += pt.vy * dt;
         if (pt.y < 0) { pt.y = map.height; pt.x = rand(0, map.width); }
-        if (pt.x < 0) pt.x = map.width;
-        if (pt.x > map.width) pt.x = 0;
+        if (pt.x < 0) pt.x = map.width; if (pt.x > map.width) pt.x = 0;
       });
     }
 
+    // 智能暗黑4内挂 AI（识别玩家自由装配的 5 个技能 + 躲避精英词缀与 Boss 红圈）
     updateAutoAI(dt, map) {
       const p = this.player;
 
+      // 1. 优先躲避 Boss 红圈与精英熔火/冰冻/雷暴危险预警圈！
       if (this.auto.dodgeBossSkill) {
+        let danger = null;
         const castingBoss = this.mobs.find(m => m.isBoss && m.casting);
-        if (castingBoss) {
-          const c = castingBoss.casting;
-          const d = dist(p.x, p.y, c.x, c.y);
-          if (d < c.radius + 18) {
-            const away = Math.atan2(p.y - c.y, p.x - c.x);
-            if (p.dashCd <= 0 && c.timer < 0.55) { this.dash(away); return; }
-            p.vx = Math.cos(away) * this.stats.moveSpeed;
-            p.vy = Math.sin(away) * this.stats.moveSpeed;
-            p.facing = away;
-            p.walkPhase += dt * 11;
-            return;
+        if (castingBoss && dist(p.x, p.y, castingBoss.casting.x, castingBoss.casting.y) < castingBoss.casting.radius + 18) {
+          danger = castingBoss.casting;
+        }
+        if (!danger) {
+          for (const h of this.hazards) {
+            if (dist(p.x, p.y, h.x, h.y) < h.radius + 16) { danger = h; break; }
           }
         }
-      }
-
-      if (this.auto.autoPickup && this.drops.length > 0) {
-        let bestDrop = null, bestScore = Infinity;
-        for (const dr of this.drops) {
-          const d = dist(p.x, p.y, dr.x, dr.y);
-          const priority = dr.type === 'item' && dr.data.item.rarity >= 3 ? 0.30 : 1.0;
-          if (d < 340 && d * priority < bestScore) { bestScore = d * priority; bestDrop = dr; }
-        }
-        if (bestDrop && dist(p.x, p.y, bestDrop.x, bestDrop.y) > 26) {
-          const ang = Math.atan2(bestDrop.y - p.y, bestDrop.x - p.x);
-          p.vx = Math.cos(ang) * this.stats.moveSpeed;
-          p.vy = Math.sin(ang) * this.stats.moveSpeed;
-          p.facing = ang;
+        if (danger) {
+          const away = Math.atan2(p.y - danger.y, p.x - danger.x);
+          if (p.dashCd <= 0 && danger.timer < 0.55) { this.dash(away); return; }
+          p.vx = Math.cos(away) * this.stats.moveSpeed;
+          p.vy = Math.sin(away) * this.stats.moveSpeed;
+          p.facing = away;
           p.walkPhase += dt * 11;
           return;
         }
       }
 
+      // 2. 捡高阶掉落光柱
+      if (this.auto.autoPickup && this.drops.length > 0) {
+        let bestDrop = null, bestScore = Infinity;
+        for (const dr of this.drops) {
+          if (dr.type !== 'item' && dr.type !== 'ore') continue;
+          const d = dist(p.x, p.y, dr.x, dr.y);
+          const pri = dr.type === 'item' && dr.data.item.rarity >= 3 ? 0.25 : 1.0;
+          if (d < 340 && d * pri < bestScore) { bestScore = d * pri; bestDrop = dr; }
+        }
+        if (bestDrop && dist(p.x, p.y, bestDrop.x, bestDrop.y) > 26) {
+          const ang = Math.atan2(bestDrop.y - p.y, bestDrop.x - p.x);
+          p.vx = Math.cos(ang) * this.stats.moveSpeed; p.vy = Math.sin(ang) * this.stats.moveSpeed;
+          p.facing = ang; p.walkPhase += dt * 11; return;
+        }
+      }
+
+      // 3. 寻敌（Boss -> 最近精英 -> 最近怪群）
       let target = this.auto.autoChaseBoss ? (this.mobs.find(m => m.isBoss) || null) : null;
       if (!target) target = this.getMobById(p.targetId) || this.findNearestMob(p.x, p.y, 9999);
       if (!target) { p.vx = 0; p.vy = 0; return; }
@@ -1897,30 +2102,60 @@
       const ang = Math.atan2(target.y - p.y, target.x - p.x);
       p.facing = ang;
 
-      if (this.auto.useSkills) {
-        if (p.skillCds.dragon <= 0 && p.mp >= 35) this.castSkill('dragon', ang);
-        else if (d > 140 && d < 360 && p.skillCds.blink <= 0 && p.mp >= 26) { this.castSkill('blink', ang); return; }
-        else if (d <= 290 && p.skillCds.kaitian <= 0 && p.mp >= 40) this.castSkill('kaitian', ang);
-        else if (d <= 110 + target.radius && p.skillCds.fire <= 0 && p.mp >= 22) this.castSkill('fire', ang);
-        else if (d <= 135 + target.radius && p.skillCds.halfmoon <= 0 && p.mp >= 12) this.castSkill('halfmoon', ang);
+      // 4. 智能遍历玩家装配的 5 格技能栏：大招/召唤/战吼/聚怪 -> 能量够甩核心技 -> 能量不足用基础技攒能！
+      if (this.auto.useSkills && p.freezeTimer <= 0) {
+        const equippedSkills = this.hotbar.map(id => id && D.ACTIVE_SKILL_MAP[id]).filter(Boolean);
+        // 4a. 冷却技（防御/召唤/终极）
+        for (const sk of equippedSkills) {
+          if (sk.cluster === 'basic' || sk.cluster === 'core') continue;
+          if ((p.skillCds[sk.id] || 0) > 0) continue;
+          if (sk.id === 'def_blink' && d > 130 && d <= sk.range + 40) { this.castSkill(sk.id, ang); return; }
+          if (sk.id !== 'def_blink' && d <= sk.range + target.radius + 30) { this.castSkill(sk.id, ang); }
+        }
+        // 4b. 核心技（只要有能量就无 CD 连发！）
+        for (const sk of equippedSkills) {
+          if (sk.cluster !== 'core') continue;
+          if ((p.skillCds[sk.id] || 0) > 0) continue;
+          const need = this.isPlayerInFieldBuff() ? Math.round(-sk.energyDelta * 0.6) : -sk.energyDelta;
+          const free = p.overdriveTimer > 0 && this.getSkillBranch('ult_overdrive') === 'A';
+          if ((free || p.energy >= need) && d <= sk.range + target.radius) {
+            this.castSkill(sk.id, ang);
+            return;
+          }
+        }
       }
 
-      const atkRange = 54 + target.radius;
+      // 5. 移动逼近并用基础技产能量
+      const basicSk = this.hotbar.map(id => id && D.ACTIVE_SKILL_MAP[id]).find(s => s && s.cluster === 'basic') || D.ACTIVE_SKILL_MAP.basic_slash;
+      const atkRange = Math.max(58, basicSk.range - 12) + target.radius;
       if (d > atkRange) {
         p.vx = Math.cos(ang) * this.stats.moveSpeed;
         p.vy = Math.sin(ang) * this.stats.moveSpeed;
         p.walkPhase += dt * 11;
       } else {
         p.vx = 0; p.vy = 0;
-        if (p.atkCd <= 0) this.performBasicAttack(target);
+        if (p.atkCd <= 0 && p.freezeTimer <= 0) this.castSkill(basicSk.id, ang);
       }
+    }
+
+    triggerShieldNova() {
+      const p = this.player;
+      this.spawnEffect('shield_pulse', p.x, p.y, { radius: 135, color: '#e6b35a' });
+      this.mobs.slice().forEach(m => {
+        if (dist(p.x, p.y, m.x, m.y) - m.radius <= 135) {
+          this.applyVulnerable(m, 4.0);
+          if (!m.isBoss) {
+            const away = Math.atan2(m.y - p.y, m.x - p.x);
+            m.x += Math.cos(away) * 55; m.y += Math.sin(away) * 55;
+          }
+        }
+      });
     }
 
     updateDragonEntity(dr, dt, map, phaseOffset) {
       if (!dr || !dr.active) return;
       const p = this.player;
       if (dr.atkCd > 0) dr.atkCd -= dt;
-
       const target = !map.safe ? this.findNearestMob(p.x, p.y, 400) : null;
       let goalX, goalY;
       if (target) {
@@ -1928,26 +2163,23 @@
         goalX = target.x + Math.cos(orbitAng) * (target.radius + 54);
         goalY = target.y + Math.sin(orbitAng) * (target.radius + 54);
         if (dr.atkCd <= 0 && dist(dr.x, dr.y, target.x, target.y) < 200) {
-          const spdScale = Math.max(0.45, 1 - this.getNodeRank('util_dragon') * 0.10);
-          dr.atkCd = 0.85 * spdScale;
-          const mult = 0.68 * (1 + this.stats.dragonPct);
-          this.spawnEffect('dragon_lightning', dr.x, dr.y, { tx: target.x, ty: target.y, color: phaseOffset ? '#fbbf24' : '#5eead4' });
-          this.dealDamageToMob(target, mult, 0.8, 0.5, '青龙', { isDragon: true });
+          dr.atkCd = 0.90;
+          const mult = 0.58 * (1 + this.stats.dragonPct);
+          if (this.getSkillBranch('mast_dragon') === 'A') {
+            this.applyShock(target, 5.0);
+            this.triggerChainLightning(target, mult * 0.78);
+          } else {
+            this.spawnEffect('dragon_lightning', dr.x, dr.y, { tx: target.x, ty: target.y, color: phaseOffset ? '#fbbf24' : '#5eead4' });
+            this.dealDamageToMob(target, mult, 0.5, 0.4, { isDragon: true });
+          }
         }
       } else {
         const orbit = this.time * 1.5 + phaseOffset;
         goalX = p.x + Math.cos(orbit) * 68;
         goalY = p.y + Math.sin(orbit) * 46 - 16;
       }
-
-      const dx = goalX - dr.x, dy = goalY - dr.y;
-      const d = Math.hypot(dx, dy);
-      if (d > 4) {
-        const spd = Math.min(350, 145 + d * 2.2);
-        dr.x += (dx / d) * spd * dt;
-        dr.y += (dy / d) * spd * dt;
-        dr.angle = Math.atan2(dy, dx);
-      }
+      const dx = goalX - dr.x, dy = goalY - dr.y, d = Math.hypot(dx, dy);
+      if (d > 4) { const spd = Math.min(350, 145 + d * 2.2); dr.x += (dx / d) * spd * dt; dr.y += (dy / d) * spd * dt; dr.angle = Math.atan2(dy, dx); }
       dr.trail.unshift({ x: dr.x, y: dr.y });
       if (dr.trail.length > 16) dr.trail.pop();
     }
@@ -1963,61 +2195,163 @@
           if (tgt) {
             const d = dist(c.x, c.y, tgt.x, tgt.y);
             c.facing = Math.atan2(tgt.y - c.y, tgt.x - c.x);
-            if (d > 48 + tgt.radius) {
-              c.x += Math.cos(c.facing) * 240 * dt;
-              c.y += Math.sin(c.facing) * 240 * dt;
-            } else if (c.atkCd <= 0) {
-              c.atkCd = 0.52;
-              this.spawnEffect('slash_arc', c.x, c.y, { angle: c.facing, radius: 64, color: '#c084fc' });
-              this.dealDamageToMob(tgt, c.mult, 0.7, 0.4, '影分身', { isProc: true });
+            if (d > 48 + tgt.radius) { c.x += Math.cos(c.facing) * 240 * dt; c.y += Math.sin(c.facing) * 240 * dt; }
+            else if (c.atkCd <= 0) {
+              c.atkCd = 0.55;
+              this.spawnEffect('slash_arc', c.x, c.y, { angle: c.facing, radius: 66, color: '#c084fc' });
+              this.dealDamageToMob(tgt, c.mult, 0.5, 0.3, { isProc: true });
             }
           }
         }
       }
     }
 
+    updateProjectiles(dt, map) {
+      for (let i = this.projectiles.length - 1; i >= 0; i--) {
+        const pr = this.projectiles[i];
+        pr.life -= dt;
+        pr.x += pr.vx * dt; pr.y += pr.vy * dt;
+        if (pr.life <= 0 || pr.x < 0 || pr.x > map.width || pr.y < 0 || pr.y > map.height) {
+          this.projectiles.splice(i, 1); continue;
+        }
+        this.mobs.slice().forEach(m => {
+          if (!pr.hitIds.has(m.id) && dist(pr.x, pr.y, m.x, m.y) <= pr.radius + m.radius) {
+            pr.hitIds.add(m.id);
+            if (pr.applyBleed) this.applyBleed(m, this.stats.atk * 0.55, 4.0);
+            this.dealDamageToMob(m, pr.mult, 0.4, 0.3, { isProc: true });
+          }
+        });
+      }
+    }
+
     updateGroundZones(dt, map) {
+      const p = this.player;
       for (let i = this.groundZones.length - 1; i >= 0; i--) {
         const z = this.groundZones[i];
         z.timer -= dt;
         z.tick -= dt;
+        if (z.followPlayer) { z.x = p.x; z.y = p.y; }
         if (z.timer <= 0) { this.groundZones.splice(i, 1); continue; }
         if (!map.safe && z.tick <= 0) {
-          z.tick = 0.5;
-          this.mobs.slice().forEach(m => {
-            if (dist(z.x, z.y, m.x, m.y) - m.radius <= z.radius) {
-              this.dealDamageToMob(m, z.mult, 0.4, 0.25, '赤炎灼烧', { isProc: true });
+          z.tick = 0.45;
+          if (z.kind === 'vortex') {
+            let pulled = 0;
+            this.mobs.slice().forEach(m => {
+              const d = dist(z.x, z.y, m.x, m.y);
+              if (!m.isBoss && d <= z.radius && d > 28) {
+                const ang = Math.atan2(z.y - m.y, z.x - m.x);
+                m.x += Math.cos(ang) * 52; m.y += Math.sin(ang) * 52;
+                pulled++;
+              }
+            });
+            if (pulled > 0 && z.energyPerMob) this.gainEnergy(Math.min(25, pulled * z.energyPerMob * 0.4));
+          } else {
+            this.mobs.slice().forEach(m => {
+              if (dist(z.x, z.y, m.x, m.y) - m.radius <= z.radius) {
+                if (z.kind === 'field' && z.branch === 'A') this.applyBleed(m, this.stats.atk * 0.5, 4.0);
+                this.dealDamageToMob(m, z.mult, 0.3, 0.25, { isProc: true });
+              }
+            });
+          }
+        }
+      }
+    }
+
+    updateHazards(dt, map) {
+      const p = this.player;
+      for (let i = this.hazards.length - 1; i >= 0; i--) {
+        const h = this.hazards[i];
+        h.timer -= dt;
+        if (h.timer <= 0) {
+          this.hazards.splice(i, 1);
+          this.spawnEffect(h.kind === 'storm' ? 'sky_thunder' : 'boss_aoe', h.x, h.y, { radius: h.radius, color: h.color });
+          if (dist(p.x, p.y, h.x, h.y) <= h.radius + 12) {
+            this.damagePlayer(h.dmg, h.kind === 'molten' ? '精英·熔火自爆' : (h.kind === 'frozen' ? '精英·冰冻脉冲' : '精英·雷暴风暴'), h.mobLv || this.player.lv);
+            if (h.kind === 'frozen' && p.unstoppableTimer <= 0 && !(p.shield > 0 && this.getAspectVal('aspect_shield_nova') > 0)) {
+              p.freezeTimer = Math.max(p.freezeTimer, 1.4);
+              this.spawnFloatText(p.x, p.y - 48, '❄ 冰冻!', '#38bdf8', 15, true);
             }
-          });
+          }
+        }
+      }
+    }
+
+    updatePendingAftershocks(dt) {
+      for (let i = this.pendingAftershocks.length - 1; i >= 0; i--) {
+        const a = this.pendingAftershocks[i];
+        a.timer -= dt;
+        if (a.timer <= 0) {
+          this.pendingAftershocks.splice(i, 1);
+          this.fireKaitianBeam(a.angle, a.mult, '开天余震', false);
         }
       }
     }
 
     updateMobs(dt, map) {
       const p = this.player;
-      for (const m of this.mobs) {
+      for (let i = this.mobs.length - 1; i >= 0; i--) {
+        const m = this.mobs[i];
+        if (!m) continue;
         if (m.hitFlash > 0) m.hitFlash = Math.max(0, m.hitFlash - dt);
         if (m.atkCd > 0) m.atkCd -= dt;
+        if (m.vulnTimer > 0) m.vulnTimer = Math.max(0, m.vulnTimer - dt);
+        if (m.shockTimer > 0) m.shockTimer = Math.max(0, m.shockTimer - dt);
+
+        // 流血持续掉血（每秒结算，鲜血狂潮可暴击！）
+        if (m.bleedTimer > 0) {
+          m.bleedTimer = Math.max(0, m.bleedTimer - dt);
+          m._bleedTick = (m._bleedTick || 0) + dt;
+          if (m._bleedTick >= 0.5) {
+            m._bleedTick = 0;
+            const canCrit = this.keystone === 'key_bleed_boom' && Math.random() < this.stats.critRate;
+            const bDmg = Math.round(m.bleedDps * 0.5 * (1 + this.stats.statusDmg) * (canCrit ? this.stats.critDmg : 1));
+            this.applyRawTrueDamage(m, bDmg);
+            if (m.hp <= 0) continue;
+          }
+        }
+
+        if (m.freezeTimer > 0) { m.freezeTimer = Math.max(0, m.freezeTimer - dt); continue; }
         if (m.stunTimer > 0) { m.stunTimer = Math.max(0, m.stunTimer - dt); continue; }
 
         if (m.isBoss && m.casting) {
           m.casting.timer -= dt;
           if (m.casting.timer <= 0) {
-            const c = m.casting;
-            m.casting = null;
+            const c = m.casting; m.casting = null;
             this.spawnEffect('boss_aoe', c.x, c.y, { radius: c.radius, color: m.color });
             this.screenShake = Math.max(this.screenShake, 9);
-            if (dist(p.x, p.y, c.x, c.y) <= c.radius + 14) {
-              this.damagePlayer(m.atk * m.skillCfg.mult, m.name + '·' + c.name);
-            }
+            if (dist(p.x, p.y, c.x, c.y) <= c.radius + 14) this.damagePlayer(m.atk * m.skillCfg.mult, m.name + '·' + c.name, m.lv);
           }
           continue;
         }
 
         const d = dist(m.x, m.y, p.x, p.y);
-        const aggroRange = m.isBoss ? 520 : 280;
+        const aggroRange = m.isBoss ? 520 : (m.isElite ? 360 : 250);
 
         if (d < aggroRange) {
+          // 暗黑4 词缀精英技能释放！
+          if (m.isElite && m.affixes) {
+            m.affixCd -= dt;
+            if (m.affixCd <= 0) {
+              m.affixCd = rand(5.2, 6.8);
+              const af = m.affixes[randInt(0, m.affixes.length - 1)];
+              if (af === 'frozen') {
+                this.hazards.push({ kind: 'frozen', x: p.x + rand(-24, 24), y: p.y + rand(-24, 24), radius: 88, timer: 1.35, duration: 1.35, dmg: m.atk * 1.1, mobLv: m.lv, color: '#38bdf8' });
+              } else if (af === 'storm') {
+                this.hazards.push({ kind: 'storm', x: p.x, y: p.y, radius: 75, timer: 1.05, duration: 1.05, dmg: m.atk * 1.25, mobLv: m.lv, color: '#a855f7' });
+              } else if (af === 'shielded') {
+                m.shield = m.maxShield || Math.round(m.maxHp * 0.32);
+                this.spawnEffect('shield_pulse', m.x, m.y, { radius: m.radius + 18, color: '#5eead4' });
+              } else if (af === 'jailer' && d < 280) {
+                if (p.unstoppableTimer <= 0 && !(p.shield > 0 && this.getAspectVal('aspect_shield_nova') > 0)) {
+                  p.rootTimer = Math.max(p.rootTimer, 1.4);
+                  this.spawnEffect('paralyze_ring', p.x, p.y, { radius: 42, color: '#c084fc' });
+                  this.spawnFloatText(p.x, p.y - 48, '⛓ 精英禁锢!', '#c084fc', 14, true);
+                }
+              }
+            }
+          }
+
+          // Boss 技能蓄力
           if (m.isBoss && m.skillCfg) {
             m.skillCd -= dt;
             if (m.skillCd <= 0 && d <= m.skillCfg.radius + 90) {
@@ -2028,123 +2362,100 @@
             }
           }
 
-          const stopDist = m.radius + 26;
+          const stopDist = m.radius + 24;
           if (d > stopDist) {
             const ang = Math.atan2(p.y - m.y, p.x - m.x);
             m.x = clamp(m.x + Math.cos(ang) * m.speed * dt, 40, map.width - 40);
             m.y = clamp(m.y + Math.sin(ang) * m.speed * dt, 40, map.height - 40);
           } else if (m.atkCd <= 0) {
-            m.atkCd = m.isBoss ? 1.15 : 1.35;
-            this.damagePlayer(m.atk, m.name);
+            m.atkCd = m.isBoss ? 1.15 : (m.isElite ? 1.25 : 1.55);
+            this.damagePlayer(m.atk, m.name, m.lv);
+            if (m.isElite && m.affixes && m.affixes.includes('vampiric')) {
+              m.hp = Math.min(m.maxHp, m.hp + Math.round(m.maxHp * 0.05));
+            }
           }
         } else {
           m.wanderTimer = (m.wanderTimer || 2) - dt;
-          if (m.wanderTimer <= 0) { m.wanderTimer = rand(1.5, 4.0); m.wanderAngle = rand(0, Math.PI * 2); }
-          m.x = clamp(m.x + Math.cos(m.wanderAngle) * m.speed * 0.25 * dt, 50, map.width - 50);
-          m.y = clamp(m.y + Math.sin(m.wanderAngle) * m.speed * 0.25 * dt, 50, map.height - 50);
+          if (m.wanderTimer <= 0) { m.wanderTimer = rand(1.5, 4.0); m.wanderAngle = rand(0, 6.28); }
+          m.x = clamp(m.x + Math.cos(m.wanderAngle) * m.speed * 0.22 * dt, 50, map.width - 50);
+          m.y = clamp(m.y + Math.sin(m.wanderAngle) * m.speed * 0.22 * dt, 50, map.height - 50);
         }
       }
     }
 
-    damagePlayer(rawAtk, sourceName) {
+    damagePlayer(rawAtk, sourceName, mobLv = 1) {
       const p = this.player;
-      if (p.invulnTimer > 0) {
-        this.spawnFloatText(p.x, p.y - 40, '闪避!', '#5eead4', 13, false);
-        return;
-      }
-      let dmg = Math.max(1, Math.round(rawAtk * rand(0.9, 1.1) - this.stats.def * 0.65));
+      if (p.invulnTimer > 0) { this.spawnFloatText(p.x, p.y - 40, '闪避!', '#5eead4', 13, false); return; }
 
-      // 经典传奇【护身戒效】：耗蓝抵消 32% 伤害
-      if (this.hasSpecialEffect('protect') && p.mp >= 12) {
-        const reduced = Math.round(dmg * 0.32);
-        dmg -= reduced;
-        p.mp = Math.max(0, p.mp - 10);
+      const pen = this.getLevelPenalty(mobLv);
+      let dmg = Math.max(1, Math.round((rawAtk * rand(0.9, 1.1) - this.stats.def * 0.62) * pen.dmgTakenMult));
+
+      // 各种减伤机制
+      if (p.siphonBuffTimer > 0) dmg = Math.round(dmg * 0.80);
+      if (this.dragon.active && this.getSkillBranch('mast_dragon') === 'B') dmg = Math.round(dmg * 0.72);
+      const fieldFollowVal = this.getAspectVal('aspect_field_follow');
+      if (fieldFollowVal > 0 && this.groundZones.some(z => z.kind === 'field' && z.followPlayer)) {
+        dmg = Math.round(dmg * (1 - fieldFollowVal / 100));
+      }
+      if (this.hasSpecialEffect('protect') && p.energy >= 8) {
+        dmg = Math.round(dmg * 0.72);
+        p.energy = Math.max(0, p.energy - 8);
         this.spawnEffect('shield_pulse', p.x, p.y, { radius: 36, color: '#5eead4' });
       }
 
-      // 鎏金圣盾吸收
       if (p.shield > 0) {
-        const absorb = Math.min(p.shield, dmg);
-        p.shield -= absorb;
-        dmg -= absorb;
-        if (p.shield === 0) this.recalcStats(false);
-        if (dmg <= 0) {
-          this.spawnFloatText(p.x, p.y - 36, `圣盾抵消 ${absorb}`, '#e6b35a', 12, false);
-          return;
-        }
+        const ab = Math.min(p.shield, dmg);
+        p.shield -= ab; dmg -= ab;
+        if (p.shield === 0 && this.getAspectVal('aspect_shield_nova') > 0) this.triggerShieldNova();
+        if (dmg <= 0) { this.spawnFloatText(p.x, p.y - 36, `盾挡 ${ab}`, '#e6b35a', 12, false); return; }
       }
 
       p.hp -= dmg;
       this.spawnFloatText(p.x + rand(-14, 14), p.y - 34, `-${dmg}`, '#f87171', 14, false);
 
       if (p.hp <= 0) {
-        // 经典传奇【复活戒效】：原地满血浴火重生！
         if (this.hasSpecialEffect('revive') && p.reviveCd <= 0) {
-          p.hp = this.stats.maxHp;
-          p.mp = this.stats.maxMp;
-          p.reviveCd = 45;
-          p.invulnTimer = 2.0;
+          p.hp = this.stats.maxHp; p.reviveCd = 50; p.invulnTimer = 2.0;
           this.spawnEffect('level_up', p.x, p.y, { color: '#fbbf24', radius: 160 });
           this.spawnFloatText(p.x, p.y - 54, '✦ 复活戒效 · 浴火重生!', '#fbbf24', 18, true);
-          this.addLog('✦ 触发【复活戒效】！原地满血复活并获得 2 秒无敌！', '#fbbf24');
           return;
         }
-
-        p.hp = this.stats.maxHp;
-        p.mp = this.stats.maxMp;
-        this.addLog(`你在与【${sourceName}】激战中力竭，已安全传送回比奇圣城复活（装备零损失）！`, '#f87171');
-        this.pushAnnouncement('安全复活', '装备无损，可在比奇强化或调整技能树后再战！', '#d9b872');
+        p.hp = this.stats.maxHp; p.freezeTimer = 0; p.rootTimer = 0;
+        this.addLog(`你在与【${sourceName}】激战中力竭，已安全回比奇城复活（不掉装）！`, '#f87171');
+        this.pushAnnouncement('安全复活', '升级、点技能树或强化装备后再挑战高阶地图！', '#d9b872');
         this.enterMap('biqi_city', true);
       }
     }
 
     // ========================================================
-    // 工具与特效辅助
+    // 工具与特效
     // ========================================================
     getMobById(id) { return id ? (this.mobs.find(m => m.id === id) || null) : null; }
-
     findNearestMob(x, y, maxDist) {
       let best = null, bestD = maxDist;
-      for (const m of this.mobs) {
-        const d = dist(x, y, m.x, m.y);
-        if (d < bestD) { bestD = d; best = m; }
-      }
+      for (const m of this.mobs) { const d = dist(x, y, m.x, m.y); if (d < bestD) { bestD = d; best = m; } }
       return best;
     }
 
     spawnEffect(type, x, y, opts = {}) {
       const durations = {
-        slash_arc: 0.22,
-        halfmoon: 0.34,
-        cyclone_360: 0.45,
-        fire_slash: 0.42,
-        meteor_blast: 0.52,
-        blink_nova: 0.42,
-        kaitian_beam: 0.56,
-        dragon_roar: 0.65,
-        dragon_lightning: 0.22,
-        chain_lightning: 0.32,
-        sky_thunder: 0.42,
-        blood_nova: 0.44,
-        paralyze_ring: 0.36,
-        shield_pulse: 0.36,
-        boss_aoe: 0.48,
-        mob_death: 0.38,
-        heal_ring: 0.45,
-        level_up: 0.85,
-        enhance_burst: 0.65,
+        slash_arc: 0.20, halfmoon: 0.32, cyclone_360: 0.42, fire_slash: 0.40, meteor_blast: 0.50,
+        blink_nova: 0.40, kaitian_beam: 0.56, dragon_roar: 0.62, dragon_lightning: 0.22,
+        dragon_laser: 0.34, chain_lightning: 0.30, sky_thunder: 0.38, blood_nova: 0.42,
+        paralyze_ring: 0.35, shield_pulse: 0.36, boss_aoe: 0.46, mob_death: 0.34,
+        heal_ring: 0.45, level_up: 0.85, enhance_burst: 0.65,
       };
       this.effects.push({ type, x, y, age: 0, duration: opts.duration || durations[type] || 0.35, ...opts });
     }
 
     spawnFloatText(x, y, text, color, size = 14, bold = false) {
       if (this.floatTexts.length > 65) this.floatTexts.shift();
-      this.floatTexts.push({ x, y, text, color, size, bold, vy: bold ? 52 : 36, age: 0, duration: bold ? 1.05 : 0.82 });
+      this.floatTexts.push({ x, y, text, color, size, bold, vy: bold ? 52 : 36, age: 0, duration: bold ? 1.0 : 0.78 });
     }
 
     addLog(msg, color = '#cbd5e1') {
       const d = new Date();
-      const ts = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0');
+      const ts = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
       this.logs.unshift({ ts, msg, color });
       if (this.logs.length > 60) this.logs.pop();
       this.emit('logAdded');
@@ -2155,25 +2466,25 @@
     }
 
     // ========================================================
-    // 持久化存档（100% 向前兼容 v1 存档并自动补发技能点与外观）
+    // 存档、v3 旧存档检测与二选一迁移
     // ========================================================
     exportSaveData() {
       return {
-        version: 2,
+        version: 3,
         savedAt: Date.now(),
         player: {
-          name: this.player.name,
-          lv: this.player.lv,
-          exp: this.player.exp,
-          gold: this.player.gold,
-          ore: this.player.ore,
-          kills: this.player.kills,
-          bossKills: this.player.bossKills,
+          name: this.player.name, lv: this.player.lv, exp: this.player.exp,
+          gold: this.player.gold, ore: this.player.ore,
+          kills: this.player.kills, eliteKills: this.player.eliteKills,
+          bossKills: this.player.bossKills, bossPity: this.player.bossPity,
         },
         equipped: this.equipped,
         slotEnhance: this.slotEnhance,
         bag: this.bag,
         skillRanks: this.skillRanks,
+        skillBranches: this.skillBranches,
+        keystone: this.keystone,
+        hotbar: this.hotbar,
         codex: this.codex,
         transmog: this.transmog,
         unlockedAppearances: this.unlockedAppearances,
@@ -2189,22 +2500,101 @@
     saveGame(silent = true) {
       try {
         localStorage.setItem(SAVE_KEY, JSON.stringify(this.exportSaveData()));
-        if (!silent) this.addLog('存档已安全保存至本地浏览器！', '#5eead4');
+        if (!silent) this.addLog('存档已安全保存！', '#5eead4');
         return true;
-      } catch (e) {
-        return false;
-      }
+      } catch (e) { return false; }
+    }
+
+    peekSavedData() {
+      try {
+        const str = localStorage.getItem(SAVE_KEY);
+        return str ? JSON.parse(str) : null;
+      } catch (e) { return null; }
+    }
+
+    startFreshV3FromLegacy() {
+      try {
+        const old = localStorage.getItem(SAVE_KEY);
+        if (old) localStorage.setItem(BACKUP_KEY, old);
+      } catch (e) {}
+      this.resetState();
+      this.saveGame(true);
+      this.addLog('✦ 已开启全新 v3.0 暗黑赛季档（旧版存档已备份在浏览器中）！', '#5eead4');
+    }
+
+    migrateLegacySave(data) {
+      if (!data || !data.player) return false;
+      try { localStorage.setItem(BACKUP_KEY, JSON.stringify(data)); } catch (e) {}
+
+      this.resetState();
+      this.player.name = data.player.name || '漂泊战神';
+      this.player.lv = clamp(data.player.lv || 1, 1, 120);
+      this.player.exp = data.player.exp || 0;
+      this.player.gold = data.player.gold || 500;
+      this.player.ore = data.player.ore || 20;
+      this.player.kills = data.player.kills || 0;
+      this.player.bossKills = data.player.bossKills || 0;
+
+      // 保留部位强化等级、已解锁外观，重算旧装备以适配 v3 新平衡与新威能池
+      D.SLOTS.forEach(s => {
+        if (data.slotEnhance && data.slotEnhance[s.key]) this.slotEnhance[s.key] = data.slotEnhance[s.key];
+        const eq = data.equipped && data.equipped[s.key];
+        if (eq) {
+          if (eq.rarity === 6 && (!eq.aspect || !D.ASPECT_MAP[eq.aspect.id])) {
+            const tpl = D.ASPECTS[randInt(0, D.ASPECTS.length - 1)];
+            eq.aspect = { id: tpl.id, val: randInt(tpl.min, tpl.max), imprinted: false };
+          }
+          eq.score = this.calcItemScore(eq);
+          this.equipped[s.key] = eq;
+        }
+      });
+
+      // 旧背包过多旧暗金自动折算为金币与黑铁矿，保留最多 4 件最高阶暗金防爆包
+      const oldBag = Array.isArray(data.bag) ? data.bag : [];
+      let keptUniques = 0, bonusGold = 0, bonusOre = 0;
+      oldBag.sort((a, b) => (b.tier || 1) - (a.tier || 1)).forEach(it => {
+        if (it.rarity === 6) {
+          if (keptUniques < 4) {
+            keptUniques++;
+            if (!it.aspect || !D.ASPECT_MAP[it.aspect.id]) {
+              const tpl = D.ASPECTS[randInt(0, D.ASPECTS.length - 1)];
+              it.aspect = { id: tpl.id, val: randInt(tpl.min, tpl.max), imprinted: false };
+            }
+            it.score = this.calcItemScore(it);
+            this.bag.push(it);
+          } else {
+            const v = this.salvageValue(it);
+            bonusGold += v.gold; bonusOre += v.ore;
+          }
+        } else if (this.bag.length < this.bagCap) {
+          it.score = this.calcItemScore(it);
+          this.bag.push(it);
+        }
+      });
+      this.player.gold += bonusGold;
+      this.player.ore += bonusOre;
+
+      this.unlockedMapIdx = clamp(data.unlockedMapIdx || 1, 1, D.MAPS.length - 1);
+      this.recalcStats(true);
+      this.enterMap('biqi_wild', true);
+      this.saveGame(true);
+      this.addLog(`✦ 旧档已迁移至 v3.0！技能点已重置（可用 ${this.getAvailableSkillPoints()} 点），多余旧暗金已折算 +${bonusGold.toLocaleString()} 金币。`, '#5eead4');
+      this.emit('inventoryChanged');
+      this.emit('skillTreeChanged');
+      return true;
     }
 
     loadGame(rawData = null) {
       try {
-        let data = rawData;
-        if (!data) {
-          const str = localStorage.getItem(SAVE_KEY);
-          if (!str) return null;
-          data = JSON.parse(str);
-        }
+        const data = rawData || this.peekSavedData();
         if (!data || !data.player) return null;
+        if (!rawData && (data.version || 1) < 3) {
+          return { needsMigration: true, legacyData: data };
+        }
+        if (rawData && (data.version || 1) < 3) {
+          this.migrateLegacySave(data);
+          return { loaded: true, offlineReport: null };
+        }
 
         Object.assign(this.player, data.player);
         this.equipped = {};
@@ -2214,33 +2604,23 @@
           this.slotEnhance[s.key] = (data.slotEnhance && data.slotEnhance[s.key]) || { lv: 0, blessing: 0 };
         });
         this.bag = Array.isArray(data.bag) ? data.bag : [];
-
-        // 兼容 v1 老存档：自动初始化技能树、威能法典、幻化外观
         this.skillRanks = {};
-        D.SKILL_TREE_NODES.forEach(n => {
-          this.skillRanks[n.id] = (data.skillRanks && data.skillRanks[n.id]) || 0;
+        this.skillBranches = {};
+        D.ACTIVE_SKILLS.forEach(s => {
+          this.skillRanks[s.id] = (data.skillRanks && data.skillRanks[s.id]) || 0;
+          this.skillBranches[s.id] = (data.skillBranches && data.skillBranches[s.id]) || null;
         });
+        if (this.getSpentSkillPoints() === 0) this.skillRanks.basic_slash = 1;
+        this.keystone = (data.keystone && D.KEYSTONE_MAP[data.keystone]) ? data.keystone : null;
+        this.hotbar = Array.isArray(data.hotbar) && data.hotbar.length === 5 ? data.hotbar.slice() : ['basic_slash', null, null, null, null];
         this.codex = data.codex && typeof data.codex === 'object' ? Object.assign({}, data.codex) : {};
         this.transmog = Object.assign({ weapon: 'auto', armor: 'auto', helmet: 'auto' }, data.transmog || {});
-        this.unlockedAppearances = {
-          weapon: ['iron'],
-          armor: ['novice'],
-          helmet: ['none'],
-        };
+        this.unlockedAppearances = { weapon: ['iron'], armor: ['novice'], helmet: ['none'] };
         if (data.unlockedAppearances) {
           ['weapon', 'armor', 'helmet'].forEach(cat => {
-            if (Array.isArray(data.unlockedAppearances[cat])) {
-              data.unlockedAppearances[cat].forEach(id => this.unlockAppearance(cat, id));
-            }
+            if (Array.isArray(data.unlockedAppearances[cat])) data.unlockedAppearances[cat].forEach(id => this.unlockAppearance(cat, id));
           });
         }
-        // 把当前背包与穿戴装备的外观也全部解锁
-        this.bag.forEach(it => {
-          if (it.slot === 'weapon' || it.slot === 'armor' || it.slot === 'helmet') {
-            this.unlockAppearance(it.slot, it.visualId || tierToVisual(it.slot, it.tier));
-          }
-        });
-
         this.unlockedMapIdx = clamp(data.unlockedMapIdx || 1, 1, D.MAPS.length - 1);
         this.lastCombatMapId = (data.lastCombatMapId && D.MAP_BY_ID[data.lastCombatMapId]) ? data.lastCombatMapId : 'biqi_wild';
         this.currentMapId = (data.currentMapId && D.MAP_BY_ID[data.currentMapId]) ? data.currentMapId : this.lastCombatMapId;
@@ -2254,62 +2634,46 @@
         let offlineReport = null;
         if (!rawData && data.savedAt) {
           const elapsedSec = Math.floor((Date.now() - data.savedAt) / 1000);
-          if (elapsedSec >= 60) {
-            offlineReport = this.applyOfflineProgress(Math.min(elapsedSec, 86400));
-          }
+          if (elapsedSec >= 60) offlineReport = this.applyOfflineProgress(Math.min(elapsedSec, 86400));
         }
         this.emit('inventoryChanged');
         this.emit('skillTreeChanged');
         return { loaded: true, offlineReport };
-      } catch (e) {
-        return null;
-      }
+      } catch (e) { return null; }
     }
 
     applyOfflineProgress(seconds) {
       const map = D.MAP_BY_ID[this.lastCombatMapId] || D.MAPS[1];
       if (!map || map.safe) return null;
-
+      const pen = this.getLevelPenalty(map.mobLv);
+      const effMult = pen.dmgDealtMult;
       const avgMob = map.mobs[1] || map.mobs[0];
-      const killsPerMin = clamp(12 + this.stats.atkSpd * 8, 10, 28);
-      const totalKills = Math.floor((seconds / 60) * killsPerMin);
-      const bossKills = Math.floor(seconds / Math.max(90, map.bossRespawn * 1.6));
+      const totalKills = Math.floor((seconds / 60) * 24 * effMult);
+      const eliteKills = Math.floor((seconds / 60) * 1.4 * effMult);
 
-      const expGain = Math.round(totalKills * avgMob.exp * 0.72 + bossKills * map.boss.exp * 0.65);
-      let goldGain = Math.round(totalKills * avgMob.gold * 0.78 + bossKills * map.boss.gold * 0.75);
-      let oreGain = Math.round(totalKills * 0.42 * map.tier + bossKills * map.boss.ore * 0.7);
+      const expGain = Math.round(totalKills * avgMob.exp * 0.65 + eliteKills * map.eliteTpl.exp * 0.75);
+      let goldGain = Math.round(totalKills * avgMob.gold * 0.70 + eliteKills * map.eliteTpl.gold * 0.75);
+      let oreGain = Math.round(eliteKills * map.eliteTpl.ore * 0.75);
 
       const oldLv = this.player.lv;
       this.gainExp(expGain);
       this.player.kills += totalKills;
-      this.player.bossKills += bossKills;
+      this.player.eliteKills += eliteKills;
 
+      // 离线只产出精英级紫/橙装，绝不滥发暗金！
       const gearDrops = [];
-      const gearCount = clamp(Math.floor(seconds / 240) + bossKills, 1, 8);
+      const gearCount = clamp(Math.floor(eliteKills / 3), 1, 6);
       let autoSalvagedCount = 0;
       for (let i = 0; i < gearCount; i++) {
-        let rar = Math.random() < 0.14 ? 4 : (Math.random() < 0.45 ? 3 : 2);
-        if (bossKills > 0 && i === 0 && Math.random() < 0.45) rar = 6; // 离线打 Boss 也能出暗金！
+        const rar = Math.random() < 0.22 ? 4 : (Math.random() < 0.65 ? 3 : 2);
         const item = this.generateItem(map.tier, rar);
-        if (this.bag.length < this.bagCap) {
-          this.bag.push(item);
-          gearDrops.push(item);
-        } else {
-          const v = this.salvageValue(item);
-          goldGain += v.gold;
-          oreGain += v.ore;
-          autoSalvagedCount++;
-        }
+        if (this.bag.length < this.bagCap) { this.bag.push(item); gearDrops.push(item); }
+        else { const v = this.salvageValue(item); goldGain += v.gold; oreGain += v.ore; autoSalvagedCount++; }
       }
-
       this.player.gold += goldGain;
       this.player.ore += oreGain;
 
-      return {
-        seconds, mapName: map.name, totalKills, bossKills,
-        expGain, goldGain, oreGain, lvUp: this.player.lv - oldLv,
-        gearDrops, autoSalvagedCount,
-      };
+      return { seconds, mapName: map.name, totalKills, bossKills: eliteKills, expGain, goldGain, oreGain, lvUp: this.player.lv - oldLv, gearDrops, autoSalvagedCount };
     }
   }
 

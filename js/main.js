@@ -11,9 +11,12 @@
   const renderer = new window.GameRenderer(canvas, minimap);
   const ui = new window.GameUI(engine);
 
-  // 尝试读取本地存档并结算离线收益
+  // 尝试读取本地存档（检测旧版存档则弹出 v3.0 二选一迁移窗口）
   const loadRes = engine.loadGame();
-  if (loadRes && loadRes.loaded) {
+  if (loadRes && loadRes.needsMigration) {
+    ui.openModal('v3_migrate', loadRes.legacyData);
+  } else if (loadRes && loadRes.loaded) {
+    ui.buildSkillBar();
     ui.updateMuteBtn();
     ui.updateHUD();
     ui.renderLogs();
@@ -33,11 +36,11 @@
       ui.closeModal();
       return;
     }
-    if (k === '1') engine.castSkill('halfmoon');
-    else if (k === '2') engine.castSkill('fire');
-    else if (k === '3') engine.castSkill('blink');
-    else if (k === '4') engine.castSkill('kaitian');
-    else if (k === '5') engine.castSkill('dragon');
+    if (k === '1') engine.castHotbarSlot(0);
+    else if (k === '2') engine.castHotbarSlot(1);
+    else if (k === '3') engine.castHotbarSlot(2);
+    else if (k === '4') engine.castHotbarSlot(3);
+    else if (k === '5') engine.castHotbarSlot(4);
     else if (k === 'q') engine.usePotion(true);
     else if (k === ' ') {
       e.preventDefault();
@@ -87,8 +90,8 @@
     for (const m of engine.mobs) {
       if (Math.hypot(m.x - world.x, m.y - world.y) <= m.radius + 26) {
         engine.player.targetId = m.id;
-        if (Math.hypot(engine.player.x - m.x, engine.player.y - m.y) <= 68 + m.radius) {
-          if (engine.player.atkCd <= 0) engine.performBasicAttack(m);
+        if (Math.hypot(engine.player.x - m.x, engine.player.y - m.y) <= 72 + m.radius) {
+          if (engine.player.atkCd <= 0) engine.castHotbarSlot(0);
         } else {
           engine.player.moveTarget = { x: m.x, y: m.y };
         }

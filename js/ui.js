@@ -1,6 +1,6 @@
 // ============================================================
-// 鸣潮·传奇：苍雷霸业 v2.0 — UI 交互控制器
-// （角色背包 / 暗黑4技能树 / 暗金威能法典刻印 / 外观幻化衣橱 / 部位强化 / 地图Boss / 内挂）
+// 鸣潮·传奇：苍雷霸业 v3.0 — UI 交互控制器
+// （动态 5 格自由技能栏 / 暗黑4 12主动技+二选一分支技能树 / 暗金威能法典 / 幻化衣橱 / 旧档迁移弹窗）
 // ============================================================
 (function (global) {
   'use strict';
@@ -12,16 +12,12 @@
     const def = D.AFFIX_POOL.find(a => a.key === af.key);
     return def ? `${af.name} ${def.fmt(af.val)}` : `${af.name} +${af.val}`;
   }
-
   function fmtTime(sec) {
     sec = Math.max(0, Math.ceil(sec));
     return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
   }
-
   function fmtDurationCN(sec) {
-    const h = Math.floor(sec / 3600);
-    const m = Math.floor((sec % 3600) / 60);
-    const s = sec % 60;
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
     if (h > 0) return `${h}小时${m}分`;
     if (m > 0) return `${m}分${s}秒`;
     return `${s}秒`;
@@ -30,11 +26,12 @@
   class GameUI {
     constructor(engine) {
       this.engine = engine;
-      this.activeModal = null; // 'char' | 'skills' | 'codex' | 'wardrobe' | 'enhance' | 'maps' | 'auto' | 'offline'
+      this.activeModal = null;
       this.selectedEnhanceSlot = 'weapon';
       this.bagSalvageFilter = 1;
       this.selectedCodexAspectId = null;
       this.selectedImprintItemId = null;
+      this.selectedHotbarSlot = 1; // 在技能树界面默认指向待装配的槽位
 
       this.tooltipEl = document.getElementById('itemTooltip');
       this.backdropEl = document.getElementById('modalBackdrop');
@@ -50,7 +47,10 @@
           if (this.activeModal === 'char') this.renderCharModal();
           else if (this.activeModal === 'codex') this.renderCodexModal();
         }
-        else if (type === 'skillTreeChanged' && this.activeModal === 'skills') this.renderSkillTreeModal();
+        else if (type === 'skillTreeChanged') {
+          this.buildSkillBar();
+          if (this.activeModal === 'skills') this.renderSkillTreeModal();
+        }
         else if (type === 'codexChanged' && this.activeModal === 'codex') this.renderCodexModal();
         else if (type === 'appearanceChanged' && this.activeModal === 'wardrobe') this.renderWardrobeModal();
         else if (type === 'enhanceResult' && this.activeModal === 'enhance') this.renderEnhanceModal();
@@ -61,48 +61,66 @@
       this.updateHUD();
     }
 
+    // 动态渲染 5 格自由装配技能栏 + Q 药剂 + F 内挂
     buildSkillBar() {
       const bar = document.getElementById('skillBar');
       bar.innerHTML = '';
 
-      D.SKILLS.forEach(sk => {
+      for (let idx = 0; idx < 5; idx++) {
+        const skillId = this.engine.hotbar[idx];
+        const sk = skillId ? D.ACTIVE_SKILL_MAP[skillId] : null;
         const div = document.createElement('div');
-        div.className = 'skill-slot' + (sk.id === 'dragon' ? ' dragon-slot' : '');
-        div.dataset.skill = sk.id;
-        div.title = `${sk.name} [${sk.key}] (${sk.mp}内力 / CD ${sk.cd}秒)\n${sk.desc}`;
-        div.innerHTML = `
-          ${sk.id === 'dragon' ? '<img class="sk-bg-img" src="assets/dragon_emblem.jpg" alt="青龙" />' : ''}
-          <span class="sk-key">${sk.key}</span>
-          <span class="sk-icon" style="color:${sk.color}">${sk.id === 'dragon' ? '' : sk.icon}</span>
-          <span class="sk-name">${sk.name.slice(0, 4)}</span>
-          <div class="sk-cd-mask" id="cd_${sk.id}"></div>
-        `;
-        div.addEventListener('click', () => this.engine.castSkill(sk.id));
+        div.id = 'hbslot_' + idx;
+
+        if (!sk) {
+          div.className = 'skill-slot empty-slot';
+          div.title = `空技能槽 [${idx + 1}]：点击打开技能树解锁并自由装配技能`;
+          div.innerHTML = `
+            <span class="sk-key">${idx + 1}</span>
+            <span class="sk-icon" style="color:#64748b;font-size:16px;">＋</span>
+            <span class="sk-name" style="color:#64748b">待装配</span>
+          `;
+          div.addEventListener('click', () => {
+            this.selectedHotbarSlot = idx;
+            this.openModal('skills');
+          });
+        } else {
+          const br = this.engine.getSkillBranch(sk.id);
+          const brTxt = br ? `\n机制分支：${sk.branches[br].name} — ${sk.branches[br].desc}` : '';
+          const costStr = sk.energyDelta > 0 ? `+${sk.energyDelta}` : (sk.energyDelta < 0 ? `${sk.energyDelta}` : '');
+          const costCol = sk.energyDelta > 0 ? '#4ade80' : '#38bdf8';
+          div.className = 'skill-slot' + (sk.id === 'mast_dragon' ? ' dragon-slot' : '');
+          div.title = `${sk.name} [${idx + 1}] (${sk.category})\n${sk.desc}${brTxt}`;
+          div.innerHTML = `
+            ${sk.id === 'mast_dragon' ? '<img class="sk-bg-img" src="assets/dragon_emblem.jpg" alt="青龙" />' : ''}
+            <span class="sk-key">${idx + 1}</span>
+            ${costStr ? `<span class="sk-cost" style="color:${costCol}">${costStr}</span>` : ''}
+            <span class="sk-icon" style="color:${sk.color}">${sk.id === 'mast_dragon' ? '' : sk.icon}</span>
+            <span class="sk-name">${sk.name.slice(0, 4)}</span>
+            <div class="sk-cd-mask" id="cd_slot_${idx}"></div>
+          `;
+          div.addEventListener('click', () => this.engine.castHotbarSlot(idx));
+        }
         bar.appendChild(div);
-      });
+      }
 
       const pot = document.createElement('div');
       pot.className = 'skill-slot';
       pot.id = 'btnPotionSlot';
-      pot.title = '瞬回药剂 [Q]：立即回复生命与内力（完全免费无限使用）';
-      pot.innerHTML = `
-        <span class="sk-key">Q</span>
-        <span class="sk-icon" style="color:#4ade80">✚</span>
-        <span class="sk-name">声痕药</span>
-        <div class="sk-cd-mask" id="cd_potion"></div>
-      `;
+      pot.title = '瞬回声痕药剂 [Q]：立即回复 40% 生命';
+      pot.innerHTML = `<span class="sk-key">Q</span><span class="sk-icon" style="color:#4ade80">✚</span><span class="sk-name">声痕药</span><div class="sk-cd-mask" id="cd_potion"></div>`;
       pot.addEventListener('click', () => this.engine.usePotion(true));
       bar.appendChild(pot);
 
       const autoBtn = document.createElement('button');
-      autoBtn.className = 'ww-btn active';
+      autoBtn.className = 'ww-btn ' + (this.engine.auto.enabled ? 'active' : '');
       autoBtn.id = 'btnToggleAuto';
       autoBtn.style.height = '56px';
       autoBtn.style.flexDirection = 'column';
       autoBtn.style.justifyContent = 'center';
-      autoBtn.style.minWidth = '68px';
-      autoBtn.title = '一键切换免费全功能内挂 [F]';
-      autoBtn.innerHTML = `<span style="font-size:15px;">✦</span><span id="autoBtnLabel">挂机中</span>`;
+      autoBtn.style.minWidth = '66px';
+      autoBtn.title = '一键切换免费智能内挂 [F]';
+      autoBtn.innerHTML = `<span style="font-size:15px;">✦</span><span id="autoBtnLabel">${this.engine.auto.enabled ? '挂机中' : '手动中'}</span>`;
       autoBtn.addEventListener('click', () => this.toggleAuto());
       bar.appendChild(autoBtn);
     }
@@ -117,7 +135,6 @@
       document.getElementById('btnQuickMaps').addEventListener('click', () => this.openModal('maps'));
       document.getElementById('btnNavAuto').addEventListener('click', () => this.openModal('auto'));
       document.getElementById('btnOpenWardrobe').addEventListener('click', () => this.openModal('wardrobe'));
-
       document.getElementById('btnBackCity').addEventListener('click', () => this.engine.enterMap('biqi_city'));
 
       document.getElementById('btnMute').addEventListener('click', () => {
@@ -125,7 +142,6 @@
         this.updateMuteBtn();
         this.engine.saveGame(true);
       });
-
       document.getElementById('btnSaveNow').addEventListener('click', () => this.engine.saveGame(false));
 
       document.getElementById('btnTrackBoss').addEventListener('click', () => {
@@ -133,15 +149,15 @@
         if (boss) {
           this.engine.player.targetId = boss.id;
           this.engine.player.moveTarget = { x: boss.x, y: boss.y };
-          this.engine.addLog(`正在寻路追踪红名领主【${boss.name}】...`, '#fda4af');
         }
       });
 
-      document.getElementById('modalClose').addEventListener('click', () => this.closeModal());
-      this.backdropEl.addEventListener('click', e => {
-        if (e.target === this.backdropEl) this.closeModal();
+      document.getElementById('modalClose').addEventListener('click', () => {
+        if (this.activeModal !== 'v3_migrate') this.closeModal();
       });
-
+      this.backdropEl.addEventListener('click', e => {
+        if (e.target === this.backdropEl && this.activeModal !== 'v3_migrate') this.closeModal();
+      });
       this.updateMuteBtn();
     }
 
@@ -151,10 +167,7 @@
 
     toggleAuto() {
       this.engine.auto.enabled = !this.engine.auto.enabled;
-      this.engine.addLog(
-        this.engine.auto.enabled ? '✦ 已开启免费智能内挂：自动打怪、放技能、喝药、拾取回收。' : '已切换为手动操作模式（WASD/右键移动，1-5放技能）。',
-        this.engine.auto.enabled ? '#5eead4' : '#fbbf24'
-      );
+      this.engine.addLog(this.engine.auto.enabled ? '✦ 已开启智能内挂：自动释放装配的暗黑4技能循环、躲避精英词缀与 Boss 红圈。' : '已切换手动操作模式。', '#5eead4');
       this.updateHUD();
     }
 
@@ -169,22 +182,27 @@
       document.getElementById('hudPower').textContent = '战力 ' + st.power.toLocaleString();
 
       const hpPct = Math.max(0, Math.min(100, (p.hp / st.maxHp) * 100));
-      const mpPct = Math.max(0, Math.min(100, (p.mp / st.maxMp) * 100));
-      const needExp = D.expForLevel(p.lv);
-      const expPct = Math.max(0, Math.min(100, (p.exp / needExp) * 100));
+      const enPct = Math.max(0, Math.min(100, p.energy));
+      const expPct = Math.max(0, Math.min(100, (p.exp / D.expForLevel(p.lv)) * 100));
 
       document.getElementById('hudHpBar').style.width = hpPct.toFixed(1) + '%';
-      const shTxt = p.shield > 0 ? ` (+${p.shield}盾)` : '';
-      document.getElementById('hudHpText').textContent = `${Math.ceil(p.hp).toLocaleString()} / ${st.maxHp.toLocaleString()}${shTxt}`;
-      document.getElementById('hudMpBar').style.width = mpPct.toFixed(1) + '%';
-      document.getElementById('hudMpText').textContent = `${Math.ceil(p.mp)} / ${st.maxMp}`;
+      document.getElementById('hudHpText').textContent = `${Math.ceil(p.hp).toLocaleString()} / ${st.maxHp.toLocaleString()}${p.shield > 0 ? ` (+${p.shield}盾)` : ''}`;
+      document.getElementById('hudMpBar').style.width = enPct.toFixed(1) + '%';
+      document.getElementById('hudMpText').textContent = `声痕能量 ${Math.floor(p.energy)} / 100`;
       document.getElementById('hudExpBar').style.width = expPct.toFixed(1) + '%';
 
       document.getElementById('hudGold').textContent = p.gold.toLocaleString();
       document.getElementById('hudOre').textContent = p.ore.toLocaleString();
 
+      const pen = e.getCurrentMapPenalty();
       document.getElementById('hudMapName').textContent = map.name;
-      document.getElementById('hudMapSub').textContent = map.sub;
+      const subEl = document.getElementById('hudMapSub');
+      if (pen.suppressed) {
+        subEl.innerHTML = `<span style="color:#f43f5e;font-weight:700;">☠ 越级压制：输出 -${pen.reductionPct}% · 受击增伤</span>`;
+      } else {
+        subEl.textContent = map.sub;
+      }
+
       document.getElementById('hudCoords').textContent = `${Math.round(p.x / 10)}, ${Math.round(p.y / 10)}`;
       document.getElementById('bagCountBadge').textContent = `${e.bag.length}/${e.bagCap}`;
 
@@ -202,46 +220,46 @@
       } else {
         const liveBoss = e.mobs.find(m => m.isBoss);
         if (liveBoss) {
-          bossStatusEl.innerHTML = `<span class="boss-alive">♛ ${liveBoss.name} 存活!</span>`;
+          bossStatusEl.innerHTML = `<span class="boss-alive">♛ ${liveBoss.name} Lv.${liveBoss.lv}</span>`;
           trackBtn.style.display = 'inline-flex';
         } else {
-          const left = e.bossTimers[map.id] || 0;
-          bossStatusEl.innerHTML = `<span style="color:#94a3b8;">${map.boss.name}: <b style="color:#fbbf24">${fmtTime(left)}</b></span>`;
+          bossStatusEl.innerHTML = `<span style="color:#94a3b8;">${map.boss.name}: <b style="color:#fbbf24">${fmtTime(e.bossTimers[map.id] || 0)}</b></span>`;
           trackBtn.style.display = 'none';
         }
       }
 
-      D.SKILLS.forEach(sk => {
-        const cd = p.skillCds[sk.id] || 0;
-        const slotEl = document.querySelector(`.skill-slot[data-skill="${sk.id}"]`);
-        const maskEl = document.getElementById('cd_' + sk.id);
-        if (slotEl && maskEl) {
-          if (cd > 0.05) {
-            slotEl.classList.add('on-cd');
-            maskEl.textContent = cd >= 1 ? Math.ceil(cd) : cd.toFixed(1);
-          } else {
-            slotEl.classList.remove('on-cd');
-          }
+      // 动态更新 5 格自由技能栏 CD 与能量不足灰显
+      for (let i = 0; i < 5; i++) {
+        const sid = e.hotbar[i];
+        const slotEl = document.getElementById('hbslot_' + i);
+        const maskEl = document.getElementById('cd_slot_' + i);
+        if (!sid || !slotEl || !maskEl) continue;
+        const sk = D.ACTIVE_SKILL_MAP[sid];
+        const cd = p.skillCds[sid] || 0;
+        if (cd > 0.08) {
+          slotEl.classList.add('on-cd');
+          maskEl.textContent = cd >= 1 ? Math.ceil(cd) : cd.toFixed(1);
+        } else {
+          slotEl.classList.remove('on-cd');
         }
-      });
+        const need = sk.energyDelta < 0 ? (e.isPlayerInFieldBuff() ? Math.round(-sk.energyDelta * 0.6) : -sk.energyDelta) : 0;
+        const free = p.overdriveTimer > 0 && e.getSkillBranch('ult_overdrive') === 'A';
+        if (need > 0 && !free && p.energy < need) slotEl.classList.add('no-energy');
+        else slotEl.classList.remove('no-energy');
+      }
 
       const potEl = document.getElementById('btnPotionSlot');
       const potMask = document.getElementById('cd_potion');
-      if (p.potionCd > 0.05) {
-        potEl.classList.add('on-cd');
-        potMask.textContent = p.potionCd.toFixed(1);
-      } else {
-        potEl.classList.remove('on-cd');
+      if (potEl && potMask) {
+        if (p.potionCd > 0.05) { potEl.classList.add('on-cd'); potMask.textContent = p.potionCd.toFixed(1); }
+        else potEl.classList.remove('on-cd');
       }
 
       const autoBtn = document.getElementById('btnToggleAuto');
       const autoLabel = document.getElementById('autoBtnLabel');
-      if (e.auto.enabled) {
-        autoBtn.classList.add('active');
-        autoLabel.textContent = '挂机中';
-      } else {
-        autoBtn.classList.remove('active');
-        autoLabel.textContent = '手动中';
+      if (autoBtn && autoLabel) {
+        autoBtn.classList.toggle('active', e.auto.enabled);
+        autoLabel.textContent = e.auto.enabled ? '挂机中' : '手动中';
       }
 
       if (this.activeModal === 'maps') {
@@ -249,10 +267,9 @@
           if (m.safe) return;
           const el = document.getElementById('map_boss_cd_' + m.id);
           if (!el) return;
-          if (m.index > e.unlockedMapIdx) {
-            el.innerHTML = '<span style="color:#64748b">未解锁</span>';
-          } else if ((m.id === e.currentMapId && e.mobs.some(x => x.isBoss)) || (e.bossTimers[m.id] || 0) <= 0) {
-            el.innerHTML = `<span class="boss-alive">♛ ${m.boss.name} 已刷新!</span>`;
+          if (m.index > e.unlockedMapIdx) el.innerHTML = '<span style="color:#64748b">未解锁</span>';
+          else if ((m.id === e.currentMapId && e.mobs.some(x => x.isBoss)) || (e.bossTimers[m.id] || 0) <= 0) {
+            el.innerHTML = `<span class="boss-alive">♛ ${m.boss.name} (Lv.${m.boss.lv}) 已刷新!</span>`;
           } else {
             el.innerHTML = `<span style="color:#94a3b8">${m.boss.name} 倒计时: <b style="color:#fbbf24">${fmtTime(e.bossTimers[m.id])}</b></span>`;
           }
@@ -268,7 +285,7 @@
     }
 
     openModal(name, extra = null) {
-      if (this.activeModal === name && name !== 'offline') {
+      if (this.activeModal === name && name !== 'offline' && name !== 'v3_migrate') {
         this.closeModal();
         return;
       }
@@ -284,6 +301,7 @@
       else if (name === 'maps') this.renderMapsModal();
       else if (name === 'auto') this.renderAutoModal();
       else if (name === 'offline') this.renderOfflineModal(extra);
+      else if (name === 'v3_migrate') this.renderV3MigrateModal(extra);
     }
 
     closeModal() {
@@ -293,7 +311,199 @@
     }
 
     // ========================================================
-    // 1. 角色装备、暗金威能总览、套装与背包
+    // 0. v3.0 检测到旧版存档二选一弹窗
+    // ========================================================
+    renderV3MigrateModal(legacyData) {
+      const e = this.engine;
+      this.modalTitleEl.innerHTML = `<span>✦ v3.0 暗黑4深度重构版 · 存档选择</span>`;
+      const oldLv = legacyData && legacyData.player ? legacyData.player.lv : 1;
+      const oldUniques = Array.isArray(legacyData.bag) ? legacyData.bag.filter(i => i.rarity === 6).length : 0;
+
+      this.modalBodyEl.innerHTML = `
+        <div style="padding:8px 4px;line-height:1.65;">
+          <div style="font-size:15px;font-weight:700;color:var(--gold-bright);margin-bottom:8px;">检测到你本地有旧版存档（Lv.${oldLv} · 背包内含 ${oldUniques} 件旧暗金）</div>
+          <div style="font-size:12px;color:#cbd5e1;margin-bottom:14px;">
+            本次 <b>v3.0 暗黑深度重构</b> 彻底重做了：<br/>
+            • <b>暗黑4完整技能循环</b>：引入声痕能量，12 个主动技能随等级解锁 + 二选一机制改造 + 自由装进 5 格技能栏。<br/>
+            • <b>三层怪群与等级压制</b>：海量成群气氛组割草连杀 + 带熔火/冰冻/雷暴/护盾/禁锢词缀的暗黑4精英怪 + 越级压制。<br/>
+            • <b>稀有 Boss 专属暗金</b>：暗金不再廉价满包，100% 仅由红名大 Boss 稀有掉落（附带保底），全部 12 条威能重做为纯机制神技！
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+            <div style="padding:14px;background:rgba(94,234,212,0.08);border:1.5px solid var(--teal);clip-path:var(--cut-sm);">
+              <div style="font-size:14px;font-weight:700;color:var(--teal);margin-bottom:6px;">✦ 开启全新 v3.0 暗黑赛季（推荐）</div>
+              <div style="font-size:11px;color:#cbd5e1;margin-bottom:12px;">从 Lv.1 完整体验暗黑4逐级解锁技能、成群气氛组割草、挑战词缀精英与首爆稀有暗金的扎实成长曲线！（旧档自动保留备份）</div>
+              <button class="ww-btn active" id="btnChooseFreshV3" style="width:100%;justify-content:center;">开启全新 v3.0 赛季</button>
+            </div>
+            <div style="padding:14px;background:rgba(217,184,114,0.08);border:1.5px solid var(--border-gold);clip-path:var(--cut-sm);">
+              <div style="font-size:14px;font-weight:700;color:var(--gold-bright);margin-bottom:6px;">↺ 迁移旧档继续游玩</div>
+              <div style="font-size:11px;color:#cbd5e1;margin-bottom:12px;">保留你的 Lv.${oldLv} 等级、金币、黑铁矿与部位强化，自动清空并按等级补发新技能树点数，多余旧暗金折算为金币与黑铁矿。</div>
+              <button class="ww-btn gold" id="btnChooseMigrateV3" style="width:100%;justify-content:center;">迁移旧档并重塑平衡</button>
+            </div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('btnChooseFreshV3').addEventListener('click', () => {
+        e.startFreshV3FromLegacy();
+        this.buildSkillBar();
+        this.updateHUD();
+        this.closeModal();
+      });
+      document.getElementById('btnChooseMigrateV3').addEventListener('click', () => {
+        e.migrateLegacySave(legacyData);
+        this.buildSkillBar();
+        this.updateHUD();
+        this.closeModal();
+        this.openModal('skills');
+      });
+    }
+
+    // ========================================================
+    // 1. 暗黑4 12主动技能树 + 二选一机制改造 + 自由装配 5 格技能栏
+    // ========================================================
+    renderSkillTreeModal() {
+      const e = this.engine;
+      const avail = e.getAvailableSkillPoints();
+      const spent = e.getSpentSkillPoints();
+      const total = e.getTotalSkillPoints();
+
+      this.modalTitleEl.innerHTML = `<span>✦ 暗黑4 主动技能树 · 机制改造与自由配招</span>`;
+
+      // 顶部：5 格自由技能栏配招槽
+      const hotbarHtml = e.hotbar.map((sid, idx) => {
+        const sk = sid ? D.ACTIVE_SKILL_MAP[sid] : null;
+        const picking = this.selectedHotbarSlot === idx;
+        return `
+          <div class="hb-slot-card ${picking ? 'picking' : ''}" data-pickhb="${idx}">
+            <div style="font-size:10px;color:${picking ? '#5eead4' : '#94a3b8'};">按键 [${idx + 1}] ${picking ? '· 待装配' : ''}</div>
+            <div style="font-size:13px;font-weight:700;color:${sk ? sk.color : '#64748b'};margin-top:3px;">
+              ${sk ? `${sk.icon} ${sk.name}` : '空槽位'}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // 6 层技能集群
+      const clustersHtml = D.SKILL_CLUSTERS.map(cl => {
+        const spentBefore = e.getTierSpentBefore(cl.tier);
+        const lvOk = e.player.lv >= cl.reqLv;
+        const ptsOk = spentBefore >= cl.reqSpent;
+        const unlocked = lvOk && ptsOk;
+
+        if (cl.tier === 6) {
+          // 第 6 层：终极关键被动三选一
+          const keysHtml = D.KEYSTONES.map(k => {
+            const active = e.keystone === k.id;
+            return `
+              <div class="st-node keystone ${active ? 'invested' : ''} ${!unlocked ? 'locked' : ''}" data-keystone="${k.id}">
+                <div class="st-node-top">
+                  <span style="color:${active ? '#fde68a' : k.color}">${k.icon} ${k.name}</span>
+                  <span class="st-node-rank">${active ? '已激活' : '三选一'}</span>
+                </div>
+                <div class="st-node-desc">${k.desc}</div>
+              </div>
+            `;
+          }).join('');
+          return `
+            <div class="st-tier-block ${unlocked ? 'unlocked' : ''}">
+              <div class="st-tier-head">
+                <span style="font-weight:700;color:${cl.color}">${cl.name}</span>
+                <span style="color:${unlocked ? '#4ade80' : '#f87171'}">
+                  ${unlocked ? '✓ 已解锁（消耗1点激活，激活后可免费切换）' : `🔒 需 Lv.${cl.reqLv}（当前${e.player.lv}）且前层投入 ${cl.reqSpent} 点（当前${spentBefore}）`}
+                </span>
+              </div>
+              <div class="st-nodes-row">${keysHtml}</div>
+            </div>
+          `;
+        }
+
+        const skills = D.ACTIVE_SKILLS.filter(s => s.tier === cl.tier);
+        const cardsHtml = skills.map(sk => {
+          const rank = e.getSkillRank(sk.id);
+          const br = e.getSkillBranch(sk.id);
+          const slotIdx = e.hotbar.indexOf(sk.id);
+          const energyTag = sk.energyDelta > 0 ? `产+${sk.energyDelta}能` : (sk.energyDelta < 0 ? `耗${-sk.energyDelta}能` : `CD ${sk.cd}s`);
+          const canUp = e.canUpgradeActiveSkill(sk.id);
+
+          return `
+            <div class="st-node ${rank > 0 ? 'invested' : ''} ${!unlocked ? 'locked' : ''}">
+              <div class="st-node-top">
+                <span style="color:${rank > 0 ? sk.color : '#cbd5e1'}">${sk.icon} ${sk.name}</span>
+                <span class="st-node-rank">Lv.${rank}/${sk.maxRank}</span>
+              </div>
+              <div style="font-size:10px;color:#94a3b8;display:flex;justify-content:space-between;">
+                <span>${sk.category} · ${energyTag}</span>
+                <span>${slotIdx !== -1 ? `<b style="color:#4ade80;">✓ 已装 [${slotIdx + 1}]</b>` : ''}</span>
+              </div>
+              <div class="st-node-desc">${sk.desc}</div>
+
+              <div style="display:flex;gap:5px;margin-top:4px;">
+                <button class="ww-btn sm ${canUp.ok ? 'gold' : ''}" data-upskill="${sk.id}" style="flex:1;justify-content:center;${!canUp.ok ? 'opacity:0.45;' : ''}">
+                  ${rank === 0 ? '+ 解锁技能' : (rank < sk.maxRank ? '+ 升1级' : '已满级')}
+                </button>
+                ${rank > 0 ? `<button class="ww-btn sm active" data-equipskill="${sk.id}" style="flex:1;justify-content:center;">装入槽位[${this.selectedHotbarSlot + 1}]</button>` : ''}
+              </div>
+
+              <div class="branch-row">
+                <button class="branch-btn ${br === 'A' ? 'active' : ''}" data-brskill="${sk.id}" data-brkey="A" title="${sk.branches.A.desc}">
+                  <b style="color:${br === 'A' ? '#5eead4' : '#e2e8f0'}">${br === 'A' ? '✓ ' : ''}A·${sk.branches.A.name}</b><br/>
+                  <span>${sk.branches.A.desc}</span>
+                </button>
+                <button class="branch-btn ${br === 'B' ? 'active' : ''}" data-brskill="${sk.id}" data-brkey="B" title="${sk.branches.B.desc}">
+                  <b style="color:${br === 'B' ? '#5eead4' : '#e2e8f0'}">${br === 'B' ? '✓ ' : ''}B·${sk.branches.B.name}</b><br/>
+                  <span>${sk.branches.B.desc}</span>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        return `
+          <div class="st-tier-block ${unlocked ? 'unlocked' : ''}">
+            <div class="st-tier-head">
+              <span style="font-weight:700;color:${cl.color}">${cl.name}</span>
+              <span style="color:${unlocked ? '#4ade80' : '#f87171'}">
+                ${unlocked ? '✓ 层级已解锁' : `🔒 需 Lv.${cl.reqLv}（当前${e.player.lv}）且前层投入 ${cl.reqSpent} 点（当前${spentBefore}）`}
+              </span>
+            </div>
+            <div class="st-nodes-row" style="grid-template-columns:repeat(${skills.length === 2 ? 2 : 3}, 1fr);">${cardsHtml}</div>
+          </div>
+        `;
+      }).join('');
+
+      this.modalBodyEl.innerHTML = `
+        <div class="skill-tree-header">
+          <div>
+            <span style="font-size:14px;font-weight:700;color:var(--gold-bright);">可用技能点：<b style="color:#5eead4;font-size:17px;">${avail}</b></span>
+            <span style="color:var(--text-sub);margin-left:10px;">已投入 ${spent}/${total} 点 · 解锁机制分支消耗1点，之后免费切A/B</span>
+          </div>
+          <button class="ww-btn sm danger" id="btnResetSkillTree">↺ 免费洗点</button>
+        </div>
+        <div style="font-size:12px;color:var(--teal);margin-bottom:6px;">✦ 自由技能栏配招（先点选下方槽位 [1~5]，再点击任意已解锁技能装入）：</div>
+        <div class="hotbar-picker">${hotbarHtml}</div>
+        ${clustersHtml}
+      `;
+
+      document.getElementById('btnResetSkillTree').addEventListener('click', () => e.resetSkillTree());
+      this.modalBodyEl.querySelectorAll('[data-pickhb]').forEach(el => {
+        el.addEventListener('click', () => { this.selectedHotbarSlot = Number(el.dataset.pickhb); this.renderSkillTreeModal(); });
+      });
+      this.modalBodyEl.querySelectorAll('[data-upskill]').forEach(btn => {
+        btn.addEventListener('click', () => e.upgradeActiveSkill(btn.dataset.upskill));
+      });
+      this.modalBodyEl.querySelectorAll('[data-equipskill]').forEach(btn => {
+        btn.addEventListener('click', () => e.equipSkillToHotbar(btn.dataset.equipskill, this.selectedHotbarSlot));
+      });
+      this.modalBodyEl.querySelectorAll('[data-brskill]').forEach(btn => {
+        btn.addEventListener('click', () => e.selectSkillBranch(btn.dataset.brskill, btn.dataset.brkey));
+      });
+      this.modalBodyEl.querySelectorAll('[data-keystone]').forEach(el => {
+        el.addEventListener('click', () => e.selectKeystone(el.dataset.keystone));
+      });
+    }
+
+    // ========================================================
+    // 2. 角色装备与背包面板
     // ========================================================
     renderCharModal() {
       const e = this.engine;
@@ -306,45 +516,34 @@
         const rarColor = item ? D.RARITIES[item.rarity].color : '#64748b';
         return `
           <div class="slot-card" data-eqslot="${s.key}" style="border-color:${item ? rarColor + 'aa' : 'rgba(255,255,255,0.1)'}">
-            <div class="slot-card-top">
-              <span>${s.icon} ${s.name}</span>
-              <span class="slot-enh-tag">${enh > 0 ? '+' + enh : ''}</span>
-            </div>
-            <div class="slot-item-name" style="color:${rarColor}">
-              ${item ? (item.rarity === 6 ? '♛ ' : '') + item.name : '未穿戴'}
-            </div>
+            <div class="slot-card-top"><span>${s.icon} ${s.name}</span><span class="slot-enh-tag">${enh > 0 ? '+' + enh : ''}</span></div>
+            <div class="slot-item-name" style="color:${rarColor}">${item ? (item.rarity === 6 ? '♛ ' : '') + item.name : '未穿戴'}</div>
           </div>
         `;
       }).join('');
 
-      // 当前生效的暗金威能汇总
       const activeAspectKeys = Object.keys(e.activeAspects || {});
-      const aspectsHtml = activeAspectKeys.length > 0
-        ? activeAspectKeys.map(aid => {
-            const cfg = D.ASPECT_MAP[aid];
-            const v = e.activeAspects[aid];
-            return `<div class="set-chip" style="border-left-color:#e6b35a;background:rgba(168,118,45,0.14);">
-              <div style="color:#fde68a;font-weight:700;">♛ ${cfg.name} [${v}${cfg.unit}]</div>
-              <div style="color:#cbd5e1;">${cfg.desc(v)}</div>
-            </div>`;
-          }).join('')
-        : '';
+      const aspectsHtml = activeAspectKeys.map(aid => {
+        const cfg = D.ASPECT_MAP[aid];
+        const v = e.activeAspects[aid];
+        return `<div class="set-chip" style="border-left-color:#e6b35a;background:rgba(168,118,45,0.14);">
+          <div style="color:#fde68a;font-weight:700;">♛ ${cfg.name} [${v}${cfg.unit}]</div>
+          <div style="color:#cbd5e1;">${cfg.desc(v)}</div>
+        </div>`;
+      }).join('');
 
       const setsHtml = st.activeSets.length > 0
         ? st.activeSets.map(s => `
             <div class="set-chip" style="border-left-color:${s.color}">
               <div style="color:${s.color};font-weight:700;">${s.name} (${s.count}/6)</div>
-              ${s.unlocked.length > 0
-                ? s.unlocked.map(u => `<div style="color:#4ade80;">✓ [${u.pieces}件] ${u.desc}</div>`).join('')
-                : `<div style="color:#64748b;">再穿戴 ${2 - s.count} 件激活 2 件套羁绊</div>`
-              }
+              ${s.unlocked.length > 0 ? s.unlocked.map(u => `<div style="color:#4ade80;">✓ [${u.pieces}件] ${u.desc}</div>`).join('') : `<div style="color:#64748b;">再穿戴 ${2 - s.count} 件激活 2 件套</div>`}
             </div>
           `).join('')
         : `<div style="font-size:11px;color:#64748b;padding:4px 0;">穿戴同名传奇套装（沃玛/祖玛/赤月/雷霆/战神/屠龙）激活羁绊！</div>`;
 
       const sortedBag = e.bag.slice().sort((a, b) => b.rarity - a.rarity || b.score - a.score);
       const bagHtml = sortedBag.length === 0
-        ? `<div style="grid-column:1/-1;text-align:center;color:#64748b;padding:48px 0;">背包空空如也，去野外打 Boss 爆暗金光柱吧！</div>`
+        ? `<div style="grid-column:1/-1;text-align:center;color:#64748b;padding:48px 0;">背包空空如也，去野外猎杀词缀精英与红名领主吧！</div>`
         : sortedBag.map(item => {
             const rar = D.RARITIES[item.rarity] || D.RARITIES[0];
             const cur = e.equipped[item.slot];
@@ -358,10 +557,7 @@
                   <span>${item.locked ? '<span class="item-lock">🔒</span>' : ''}${isUp ? '<span class="item-up">▲</span>' : ''}</span>
                 </div>
                 <div class="ic-name" style="color:${isUniq ? '#fde68a' : rar.color}">${isUniq ? '♛ ' : (item.setId ? '★' : '')}${item.name}</div>
-                <div class="ic-meta">
-                  <span>评分 ${item.score}</span>
-                  <span style="color:${cantWear ? '#f87171' : '#94a3b8'}">Lv.${item.reqLv}</span>
-                </div>
+                <div class="ic-meta"><span>评分 ${item.score}</span><span style="color:${cantWear ? '#f87171' : '#94a3b8'}">Lv.${item.reqLv}</span></div>
               </div>
             `;
           }).join('');
@@ -374,13 +570,11 @@
               <div style="flex:1;">
                 <div style="font-size:15px;font-weight:700;color:var(--gold-bright);">${e.player.name} <span style="font-size:12px;color:var(--teal)">Lv.${e.player.lv}</span></div>
                 <div style="font-size:12px;color:#fbbf24;margin-top:3px;">综合战力：<b>${st.power.toLocaleString()}</b></div>
-                <div style="font-size:11px;color:var(--text-sub);margin-top:3px;">累计斩怪 ${e.player.kills} · 领主 ${e.player.bossKills}</div>
-                <div style="font-size:11px;color:#e6b35a;margin-top:2px;">已激活暗金威能：${activeAspectKeys.length} 条 · 全身强化 +${st.minEnh}</div>
+                <div style="font-size:11px;color:var(--text-sub);margin-top:3px;">斩怪 ${e.player.kills} · 精英 ${e.player.eliteKills || 0} · 领主 ${e.player.bossKills}</div>
+                <div style="font-size:11px;color:#e6b35a;margin-top:2px;">暗金威能：${activeAspectKeys.length} 条 · 全身强化 +${st.minEnh}</div>
               </div>
             </div>
-
             <div class="equip-slots-grid">${slotsHtml}</div>
-
             <div class="stat-grid">
               <div class="stat-row"><span class="stat-k">攻击力</span><span class="stat-v gold">${st.atk.toLocaleString()}</span></div>
               <div class="stat-row"><span class="stat-k">防御力</span><span class="stat-v">${st.def.toLocaleString()}</span></div>
@@ -391,9 +585,8 @@
               <div class="stat-row"><span class="stat-k">暴击伤害</span><span class="stat-v">${Math.round(st.critDmg * 100)}%</span></div>
               <div class="stat-row"><span class="stat-k">攻击速度</span><span class="stat-v">+${Math.round(st.atkSpd * 100)}%</span></div>
               <div class="stat-row"><span class="stat-k">冷却缩减</span><span class="stat-v">+${Math.round(st.cdr * 100)}%</span></div>
-              <div class="stat-row"><span class="stat-k">极品爆率</span><span class="stat-v gold">+${Math.round(st.dropRate * 100)}%</span></div>
+              <div class="stat-row"><span class="stat-k">状态增伤</span><span class="stat-v highlight">+${Math.round(st.statusDmg * 100)}%</span></div>
             </div>
-
             <div class="set-summary">${aspectsHtml}${setsHtml}</div>
           </div>
 
@@ -444,99 +637,25 @@
     }
 
     // ========================================================
-    // 2. 暗黑4 经典多层树状技能树面板
-    // ========================================================
-    renderSkillTreeModal() {
-      const e = this.engine;
-      const avail = e.getAvailableSkillPoints();
-      const spent = e.getSpentSkillPoints();
-      const total = e.getTotalSkillPoints();
-
-      this.modalTitleEl.innerHTML = `<span>✦ 暗黑4 多层技能树 · 共鸣流派构筑</span>`;
-
-      const tiersHtml = D.SKILL_TREE_TIERS.map(t => {
-        const spentBefore = e.getTierSpentBefore(t.tier);
-        const tierUnlocked = spentBefore >= t.reqSpent;
-        const nodes = D.SKILL_TREE_NODES.filter(n => n.tier === t.tier);
-
-        const nodesHtml = nodes.map(n => {
-          const rank = e.getNodeRank(n.id);
-          const chk = e.canUpgradeSkillNode(n.id);
-          const showRank = Math.max(1, rank);
-          const lockedCls = !tierUnlocked || (!chk.ok && rank === 0) ? 'locked' : '';
-          const invCls = rank > 0 ? 'invested' : '';
-          const keyCls = n.keystone ? 'keystone' : '';
-          return `
-            <div class="st-node ${lockedCls} ${invCls} ${keyCls}" data-nodeid="${n.id}" title="${chk.ok ? '点击投入 1 点技能点升级' : chk.reason}">
-              <div class="st-node-top">
-                <span style="color:${rank > 0 ? '#fde68a' : (tierUnlocked ? '#eef2f6' : '#64748b')}">${n.icon} ${n.name}</span>
-                <span class="st-node-rank">${rank} / ${n.maxRank}</span>
-              </div>
-              <div class="st-node-desc">${n.desc(showRank)}</div>
-              ${rank > 0 && rank < n.maxRank ? `<div style="font-size:10px;color:#5eead4;">下一级：${n.desc(rank + 1)}</div>` : ''}
-            </div>
-          `;
-        }).join('');
-
-        return `
-          <div class="st-tier-block ${tierUnlocked ? 'unlocked' : ''}">
-            <div class="st-tier-head">
-              <span style="font-weight:700;color:${t.color}">${t.name}</span>
-              <span style="color:${tierUnlocked ? '#4ade80' : '#f87171'}">
-                ${tierUnlocked ? '✓ 层级已解锁' : `🔒 需在前置层投入 ${t.reqSpent} 点（当前 ${spentBefore}/${t.reqSpent}）`}
-              </span>
-            </div>
-            <div class="st-nodes-row">${nodesHtml}</div>
-          </div>
-        `;
-      }).join('');
-
-      this.modalBodyEl.innerHTML = `
-        <div class="skill-tree-header">
-          <div>
-            <span style="font-size:14px;font-weight:700;color:var(--gold-bright);">剩余技能点：<b style="color:#5eead4;font-size:17px;">${avail}</b></span>
-            <span style="color:var(--text-sub);margin-left:12px;">已投入 ${spent} / 总计 ${total} 点（每升 1 级获得 1 点）</span>
-          </div>
-          <button class="ww-btn sm danger" id="btnResetSkillTree">↺ 免费一键洗点</button>
-        </div>
-        ${tiersHtml}
-      `;
-
-      document.getElementById('btnResetSkillTree').addEventListener('click', () => e.resetSkillTree());
-      this.modalBodyEl.querySelectorAll('.st-node').forEach(el => {
-        el.addEventListener('click', () => e.upgradeSkillNode(el.dataset.nodeid));
-      });
-    }
-
-    // ========================================================
-    // 3. 暗黑4 暗金威能法典 & 自由刻印面板
+    // 3. 暗金威能法典 & 刻印（标注 Boss 专属掉落与保底概率）
     // ========================================================
     renderCodexModal() {
       const e = this.engine;
       const unlockedCount = Object.keys(e.codex).length;
-      this.modalTitleEl.innerHTML = `<span>♛ 暗金威能法典（力量法典）· 萃取与自由刻印</span>`;
+      const pityPct = Math.min(100, Math.round((0.15 + (e.player.bossPity || 0) * 0.14) * 100));
+      this.modalTitleEl.innerHTML = `<span>♛ 暗金威能法典（仅红名Boss稀有掉落 · 当前Boss爆率 ${pityPct}%）</span>`;
 
-      // 默认选中一条已收录威能
       if (!this.selectedCodexAspectId || !e.codex[this.selectedCodexAspectId]) {
         this.selectedCodexAspectId = Object.keys(e.codex)[0] || null;
       }
 
-      // 所有可刻印的暗金装备（穿戴 + 背包）
       const allUniques = [];
-      D.SLOTS.forEach(s => {
-        if (e.equipped[s.key] && e.equipped[s.key].rarity === 6) {
-          allUniques.push({ item: e.equipped[s.key], where: '已穿戴' });
-        }
-      });
-      e.bag.forEach(it => {
-        if (it.rarity === 6) allUniques.push({ item: it, where: '背包中' });
-      });
-
+      D.SLOTS.forEach(s => { if (e.equipped[s.key] && e.equipped[s.key].rarity === 6) allUniques.push({ item: e.equipped[s.key], where: '已穿戴' }); });
+      e.bag.forEach(it => { if (it.rarity === 6) allUniques.push({ item: it, where: '背包中' }); });
       if (!this.selectedImprintItemId || !allUniques.some(x => x.item.id === this.selectedImprintItemId)) {
         this.selectedImprintItemId = allUniques.length > 0 ? allUniques[0].item.id : null;
       }
 
-      // 左栏：12 大暗金威能法典列表
       const codexHtml = D.ASPECTS.map(a => {
         const bestVal = e.codex[a.id] || 0;
         const unlocked = bestVal > 0;
@@ -547,32 +666,23 @@
               <span style="font-weight:700;color:${unlocked ? '#fde68a' : '#64748b'};">♛ ${a.name}</span>
               <span style="font-size:11px;color:${a.color};">${a.tag} · ${unlocked ? `已收录 ${bestVal}${a.unit}` : '未收录'}</span>
             </div>
-            <div style="font-size:11px;color:${unlocked ? '#cbd5e1' : '#64748b'};line-height:1.4;">
-              ${a.desc(unlocked ? bestVal : `${a.min}~${a.max}`)}
-            </div>
+            <div style="font-size:11px;color:${unlocked ? '#cbd5e1' : '#64748b'};line-height:1.4;">${a.desc(unlocked ? bestVal : `${a.min}~${a.max}`)}</div>
           </div>
         `;
       }).join('');
 
-      // 右栏上：刻印到目标暗金装备
       const targetObj = allUniques.find(x => x.item.id === this.selectedImprintItemId);
       const selAsp = this.selectedCodexAspectId ? D.ASPECT_MAP[this.selectedCodexAspectId] : null;
       const selVal = selAsp ? e.codex[selAsp.id] : 0;
 
       const uniqueOptionsHtml = allUniques.length === 0
-        ? `<div style="font-size:12px;color:#64748b;padding:12px 0;">暂无暗金装备。去击杀红名 Boss 爆出你的第一件暗金神装吧（首杀任意 Boss 必掉暗金）！</div>`
+        ? `<div style="font-size:12px;color:#64748b;padding:10px 0;">暂无暗金装备。暗金 100% 仅由地图红名大 Boss 稀有掉落（当前爆率 ${pityPct}%，最多连刷 7 次 Boss 必保底出 1 件）！</div>`
         : allUniques.map(({ item, where }) => {
             const curAsp = item.aspect && D.ASPECT_MAP[item.aspect.id];
-            const active = item.id === this.selectedImprintItemId;
             return `
-              <div class="aspect-card unlocked ${active ? 'selected' : ''}" data-imprintid="${item.id}" style="margin-bottom:6px;">
-                <div style="display:flex;justify-content:space-between;font-size:12px;">
-                  <b style="color:#fde68a;">♛ ${item.name}</b>
-                  <span style="color:#5eead4;">${where} · T${item.tier}</span>
-                </div>
-                <div style="font-size:11px;color:#cbd5e1;margin-top:2px;">
-                  当前威能：${curAsp ? `${curAsp.name} [${item.aspect.val}${curAsp.unit}]` : '无'}
-                </div>
+              <div class="aspect-card unlocked ${item.id === this.selectedImprintItemId ? 'selected' : ''}" data-imprintid="${item.id}" style="margin-bottom:6px;">
+                <div style="display:flex;justify-content:space-between;font-size:12px;"><b style="color:#fde68a;">♛ ${item.name}</b><span style="color:#5eead4;">${where} · T${item.tier}</span></div>
+                <div style="font-size:11px;color:#cbd5e1;margin-top:2px;">当前威能：${curAsp ? `${curAsp.name} [${item.aspect.val}${curAsp.unit}]` : '无'}</div>
               </div>
             `;
           }).join('');
@@ -580,7 +690,6 @@
       const costGold = targetObj ? 2500 * targetObj.item.tier : 0;
       const costOre = targetObj ? 20 * targetObj.item.tier : 0;
 
-      // 右栏下：分解背包暗金收录进法典
       const bagUniques = e.bag.filter(it => it.rarity === 6);
       const extractHtml = bagUniques.length === 0
         ? `<div style="font-size:11px;color:#64748b;">背包中没有闲置暗金装备可分解萃取。</div>`
@@ -590,10 +699,7 @@
             const status = !cfg ? '' : (prev === 0 ? '<span style="color:#4ade80;">★ 新收录!</span>' : (it.aspect.val > prev ? `<span style="color:#fbbf24;">▲ 升级 ${prev}→${it.aspect.val}!</span>` : '<span style="color:#94a3b8;">法典已有更高值</span>'));
             return `
               <div style="display:flex;justify-content:space-between;align-items:center;padding:7px 9px;background:rgba(20,16,10,0.85);border:1px solid rgba(230,179,90,0.4);margin-bottom:6px;">
-                <div>
-                  <div style="font-size:12px;font-weight:700;color:#fde68a;">${it.name} ${status}</div>
-                  <div style="font-size:11px;color:#cbd5e1;">${cfg ? `${cfg.name} [${it.aspect.val}${cfg.unit}]` : ''}</div>
-                </div>
+                <div><div style="font-size:12px;font-weight:700;color:#fde68a;">${it.name} ${status}</div><div style="font-size:11px;color:#cbd5e1;">${cfg ? `${cfg.name} [${it.aspect.val}${cfg.unit}]` : ''}</div></div>
                 <button class="ww-btn sm danger" data-extractid="${it.id}">分解收录</button>
               </div>
             `;
@@ -602,10 +708,9 @@
       this.modalBodyEl.innerHTML = `
         <div class="codex-layout">
           <div>
-            <div style="font-size:13px;font-weight:700;color:#e6b35a;margin-bottom:8px;">力量法典已收录威能 (${unlockedCount} / ${D.ASPECTS.length}) · 点击选择用于刻印</div>
+            <div style="font-size:13px;font-weight:700;color:#e6b35a;margin-bottom:8px;">纯机制暗金威能法典 (${unlockedCount} / ${D.ASPECTS.length})</div>
             <div class="codex-list">${codexHtml}</div>
           </div>
-
           <div style="display:flex;flex-direction:column;gap:12px;">
             <div style="background:rgba(12,16,24,0.86);border:1px solid var(--border-gold);padding:12px;">
               <div style="font-size:13px;font-weight:700;color:var(--gold-bright);margin-bottom:8px;">✦ 威能刻印台（自由替换任意暗金装威能）</div>
@@ -616,9 +721,8 @@
                   消耗：<b style="color:#facc15">${costGold.toLocaleString()} 金币</b> + <b style="color:#5eead4">${costOre} 黑铁矿</b>
                 </div>
                 <button class="ww-btn gold" id="btnDoImprint" style="width:100%;justify-content:center;">♛ 立即刻印暗金威能</button>
-              ` : `<div style="font-size:11px;color:#94a3b8;">分解任意暗金装备收录威能后，即可在此无限次刻印到你的毕业暗金装备上！</div>`}
+              ` : `<div style="font-size:11px;color:#94a3b8;">分解闲置暗金收录威能后，即可在此无限次刻印到你的毕业暗金上！</div>`}
             </div>
-
             <div style="background:rgba(12,16,24,0.86);border:1px solid rgba(255,255,255,0.1);padding:12px;">
               <div style="font-size:13px;font-weight:700;color:var(--teal);margin-bottom:8px;">♻ 分解背包暗金 · 永久收录至法典</div>
               <div style="max-height:150px;overflow-y:auto;">${extractHtml}</div>
@@ -628,59 +732,36 @@
       `;
 
       this.modalBodyEl.querySelectorAll('[data-aspectid]').forEach(el => {
-        el.addEventListener('click', () => {
-          const aid = el.dataset.aspectid;
-          if (e.codex[aid]) {
-            this.selectedCodexAspectId = aid;
-            this.renderCodexModal();
-          }
-        });
+        el.addEventListener('click', () => { if (e.codex[el.dataset.aspectid]) { this.selectedCodexAspectId = el.dataset.aspectid; this.renderCodexModal(); } });
       });
-
       this.modalBodyEl.querySelectorAll('[data-imprintid]').forEach(el => {
-        el.addEventListener('click', () => {
-          this.selectedImprintItemId = el.dataset.imprintid;
-          this.renderCodexModal();
-        });
+        el.addEventListener('click', () => { this.selectedImprintItemId = el.dataset.imprintid; this.renderCodexModal(); });
       });
-
       const impBtn = document.getElementById('btnDoImprint');
-      if (impBtn) {
-        impBtn.addEventListener('click', () => e.imprintAspect(this.selectedImprintItemId, this.selectedCodexAspectId));
-      }
-
+      if (impBtn) impBtn.addEventListener('click', () => e.imprintAspect(this.selectedImprintItemId, this.selectedCodexAspectId));
       this.modalBodyEl.querySelectorAll('[data-extractid]').forEach(btn => {
         btn.addEventListener('click', () => e.extractUniqueItem(btn.dataset.extractid));
       });
     }
 
     // ========================================================
-    // 4. 免费外观幻化衣橱（神兵 / 战甲光翼 / 头冠光环）
+    // 4. 外观幻化衣橱
     // ========================================================
     renderWardrobeModal() {
       const e = this.engine;
-      this.modalTitleEl.innerHTML = `<span>✨ 鸣潮外观幻化衣橱（打到对应装备自动永久解锁）</span>`;
+      this.modalTitleEl.innerHTML = `<span>✨ 鸣潮外观幻化衣橱（获取对应阶梯装备自动解锁）</span>`;
 
       const renderCat = (catKey, title) => {
         const list = D.APPEARANCES[catKey];
         const unlocked = e.unlockedAppearances[catKey] || [];
         const cur = e.transmog[catKey];
-
-        const autoCard = `
-          <div class="wardrobe-card ${cur === 'auto' ? 'active' : ''}" data-wcat="${catKey}" data-wid="auto">
-            <div style="font-weight:700;color:var(--teal);font-size:12px;">✦ 跟随当前穿戴装备</div>
-            <div style="font-size:11px;color:var(--text-sub);margin-top:3px;">自动展示你身上装备的实时造型</div>
-          </div>
-        `;
-
+        const autoCard = `<div class="wardrobe-card ${cur === 'auto' ? 'active' : ''}" data-wcat="${catKey}" data-wid="auto"><div style="font-weight:700;color:var(--teal);font-size:12px;">✦ 跟随当前穿戴装备</div><div style="font-size:11px;color:var(--text-sub);margin-top:3px;">自动展示实时穿戴造型</div></div>`;
         const cards = list.map(a => {
-          const isUnl = unlocked.includes(a.id);
-          const isAct = cur === a.id;
-          const swatch = a.color || a.trim || '#d9b872';
+          const isUnl = unlocked.includes(a.id), isAct = cur === a.id;
           return `
             <div class="wardrobe-card ${isAct ? 'active' : ''} ${!isUnl ? 'locked' : ''}" data-wcat="${catKey}" data-wid="${a.id}">
               <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;color:${isUnl ? '#eef2f6' : '#64748b'}">
-                <span><span class="color-swatch" style="background:${swatch}"></span>${a.name}</span>
+                <span><span class="color-swatch" style="background:${a.color || a.trim || '#d9b872'}"></span>${a.name}</span>
                 <span>${isUnl ? (isAct ? '✓' : '') : '🔒'}</span>
               </div>
               <div style="font-size:10px;color:var(--text-sub);margin-top:4px;">${a.desc}</div>
@@ -688,28 +769,17 @@
             </div>
           `;
         }).join('');
-
-        return `
-          <div class="wardrobe-section">
-            <div style="font-size:13px;font-weight:700;color:var(--gold-bright);">${title}（已解锁 ${unlocked.length}/${list.length}）</div>
-            <div class="wardrobe-grid">${autoCard}${cards}</div>
-          </div>
-        `;
+        return `<div class="wardrobe-section"><div style="font-size:13px;font-weight:700;color:var(--gold-bright);">${title}（${unlocked.length}/${list.length}）</div><div class="wardrobe-grid">${autoCard}${cards}</div></div>`;
       };
 
-      this.modalBodyEl.innerHTML =
-        renderCat('weapon', '⚔ 传奇神兵外观（战场实时手持建模与刀光拖尾）') +
-        renderCat('armor',  '🛡 战甲披风与流光羽翼（背后实时展开）') +
-        renderCat('helmet', '♛ 头冠与悬浮声痕神环');
-
+      this.modalBodyEl.innerHTML = renderCat('weapon', '⚔ 传奇神兵建模') + renderCat('armor', '🛡 战甲披风与流光羽翼') + renderCat('helmet', '♛ 头冠与悬浮声痕神环');
       this.modalBodyEl.querySelectorAll('.wardrobe-card').forEach(el => {
-        if (el.classList.contains('locked')) return;
-        el.addEventListener('click', () => e.setTransmog(el.dataset.wcat, el.dataset.wid));
+        if (!el.classList.contains('locked')) el.addEventListener('click', () => e.setTransmog(el.dataset.wcat, el.dataset.wid));
       });
     }
 
     // ========================================================
-    // 5. 部位强化与无损继承面板
+    // 5. 部位强化
     // ========================================================
     renderEnhanceModal() {
       const e = this.engine;
@@ -719,27 +789,16 @@
       const curCfg = st.lv > 0 ? D.ENHANCE_TABLE[st.lv] : { bonusPct: 0, flatAtk: 0, flatDef: 0, flatHp: 0 };
       const nextCfg = st.lv < 15 ? D.ENHANCE_TABLE[st.lv + 1] : null;
       const eqItem = e.equipped[key];
-
       this.modalTitleEl.innerHTML = `<span>⚒ 声痕锻造 · 部位强化（换装 100% 无损继承）</span>`;
 
       const listHtml = D.SLOTS.map(s => {
-        const sEnh = e.slotEnhance[s.key];
-        const eq = e.equipped[s.key];
-        return `
-          <button class="enhance-slot-btn ${s.key === key ? 'selected' : ''}" data-eslot="${s.key}">
-            <span>${s.icon} ${s.name} <span style="font-size:11px;color:${eq ? D.RARITIES[eq.rarity].color : '#64748b'}">${eq ? eq.name : '(空)'}</span></span>
-            <span style="color:#fbbf24;font-weight:700;">+${sEnh.lv}</span>
-          </button>
-        `;
+        const sEnh = e.slotEnhance[s.key], eq = e.equipped[s.key];
+        return `<button class="enhance-slot-btn ${s.key === key ? 'selected' : ''}" data-eslot="${s.key}"><span>${s.icon} ${s.name} <span style="font-size:11px;color:${eq ? D.RARITIES[eq.rarity].color : '#64748b'}">${eq ? eq.name : '(空)'}</span></span><span style="color:#fbbf24;font-weight:700;">+${sEnh.lv}</span></button>`;
       }).join('');
 
       const resonanceHtml = D.ENHANCE_RESONANCE.map(r => {
         const active = e.stats.minEnh >= r.minLv;
-        return `
-          <div style="font-size:11px;padding:5px 8px;background:rgba(16,22,34,0.8);border-left:3px solid ${active ? '#5eead4' : '#334155'};color:${active ? '#e2e8f0' : '#64748b'}">
-            <b style="color:${active ? '#5eead4' : '#94a3b8'}">${active ? '✓ ' : ''}${r.name}</b> — ${r.desc}
-          </div>
-        `;
+        return `<div style="font-size:11px;padding:5px 8px;background:rgba(16,22,34,0.8);border-left:3px solid ${active ? '#5eead4' : '#334155'};color:${active ? '#e2e8f0' : '#64748b'}"><b style="color:${active ? '#5eead4' : '#94a3b8'}">${active ? '✓ ' : ''}${r.name}</b> — ${r.desc}</div>`;
       }).join('');
 
       const anvilHtml = nextCfg ? `
@@ -748,10 +807,7 @@
             <div style="font-size:18px;font-weight:700;color:var(--gold-bright);">${slot.icon} ${slot.name}部位 <span style="color:var(--teal)">+${st.lv} → +${nextCfg.lv}</span></div>
             <div style="font-size:12px;color:var(--text-sub);margin-top:3px;">当前穿戴：${eqItem ? `<b style="color:${D.RARITIES[eqItem.rarity].color}">${eqItem.name}</b>` : '未穿戴'}</div>
           </div>
-          <div style="text-align:right;font-size:12px;">
-            <div>金币：<b style="color:#facc15">${e.player.gold.toLocaleString()}</b></div>
-            <div>黑铁矿：<b style="color:#5eead4">${e.player.ore.toLocaleString()}</b></div>
-          </div>
+          <div style="text-align:right;font-size:12px;"><div>金币：<b style="color:#facc15">${e.player.gold.toLocaleString()}</b></div><div>黑铁矿：<b style="color:#5eead4">${e.player.ore.toLocaleString()}</b></div></div>
         </div>
         <div class="stat-grid" style="margin:6px 0;">
           <div class="stat-row"><span class="stat-k">装备属性倍率</span><span class="stat-v">+${Math.round(curCfg.bonusPct * 100)}% → <b style="color:#4ade80">+${Math.round(nextCfg.bonusPct * 100)}%</b></span></div>
@@ -761,81 +817,50 @@
         </div>
         <div>
           <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
-            <span>基础成功率：<b style="color:${st.blessing >= 100 ? '#4ade80' : '#fbbf24'}">${st.blessing >= 100 ? '100%（祝福保底必成!）' : Math.round(nextCfg.rate * 100) + '%'}</b></span>
-            <span style="color:var(--teal);">保底祝福值：${st.blessing}% / 100%（不掉级不碎装）</span>
+            <span>成功率：<b style="color:${st.blessing >= 100 ? '#4ade80' : '#fbbf24'}">${st.blessing >= 100 ? '100%（保底必成!）' : Math.round(nextCfg.rate * 100) + '%'}</b></span>
+            <span style="color:var(--teal);">保底祝福：${st.blessing}% / 100%</span>
           </div>
           <div class="blessing-bar"><div class="blessing-fill" style="width:${st.blessing}%"></div></div>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;background:rgba(16,22,34,0.8);border:1px solid var(--border-subtle);">
-          <div style="font-size:13px;">
-            消耗：<span style="color:${e.player.gold >= nextCfg.gold ? '#facc15' : '#f87171'};font-weight:700;">◈ ${nextCfg.gold.toLocaleString()} 金币</span>
-            &nbsp;&nbsp;<span style="color:${e.player.ore >= nextCfg.ore ? '#5eead4' : '#f87171'};font-weight:700;">◆ ${nextCfg.ore} 黑铁矿</span>
-          </div>
-          <div style="display:flex;gap:8px;">
-            <button class="ww-btn gold" id="btnDoEnhance">✦ 共鸣强化</button>
-            <button class="ww-btn active" id="btnDoEnhanceUntilUp">⚡ 强化至升级</button>
-          </div>
+          <div style="font-size:13px;">消耗：<span style="color:${e.player.gold >= nextCfg.gold ? '#facc15' : '#f87171'};font-weight:700;">◈ ${nextCfg.gold.toLocaleString()}</span> &nbsp; <span style="color:${e.player.ore >= nextCfg.ore ? '#5eead4' : '#f87171'};font-weight:700;">◆ ${nextCfg.ore} 矿</span></div>
+          <div style="display:flex;gap:8px;"><button class="ww-btn gold" id="btnDoEnhance">✦ 强化</button><button class="ww-btn active" id="btnDoEnhanceUntilUp">⚡ 强化至升级</button></div>
         </div>
-      ` : `
-        <div style="text-align:center;padding:28px 0;">
-          <div style="font-size:22px;font-weight:800;color:#fbbf24;">✦ ${slot.name}部位已达至尊满级 +15 ✦</div>
-          <div style="color:var(--teal);margin-top:8px;">永久继承 +320% 装备基础属性与至尊光效！</div>
-        </div>
-      `;
+      ` : `<div style="text-align:center;padding:28px 0;font-size:20px;font-weight:800;color:#fbbf24;">✦ ${slot.name}部位已达至尊满级 +15 ✦</div>`;
 
-      this.modalBodyEl.innerHTML = `
-        <div class="enhance-layout">
-          <div class="enhance-slot-list">${listHtml}</div>
-          <div class="enhance-anvil">
-            ${anvilHtml}
-            <div style="margin-top:6px;">
-              <div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:6px;">全身强化共鸣里程碑（当前全身最低 +${e.stats.minEnh}）</div>
-              <div style="display:flex;flex-direction:column;gap:5px;">${resonanceHtml}</div>
-            </div>
-          </div>
-        </div>
-      `;
+      this.modalBodyEl.innerHTML = `<div class="enhance-layout"><div class="enhance-slot-list">${listHtml}</div><div class="enhance-anvil">${anvilHtml}<div style="margin-top:6px;"><div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:6px;">全身强化共鸣（当前最低 +${e.stats.minEnh}）</div><div style="display:flex;flex-direction:column;gap:5px;">${resonanceHtml}</div></div></div></div>`;
 
-      this.modalBodyEl.querySelectorAll('.enhance-slot-btn').forEach(btn => {
-        btn.addEventListener('click', () => { this.selectedEnhanceSlot = btn.dataset.eslot; this.renderEnhanceModal(); });
-      });
+      this.modalBodyEl.querySelectorAll('.enhance-slot-btn').forEach(btn => { btn.addEventListener('click', () => { this.selectedEnhanceSlot = btn.dataset.eslot; this.renderEnhanceModal(); }); });
       const doBtn = document.getElementById('btnDoEnhance');
       if (doBtn) doBtn.addEventListener('click', () => { e.enhanceSlot(key); this.renderEnhanceModal(); });
       const upBtn = document.getElementById('btnDoEnhanceUntilUp');
-      if (upBtn) {
-        upBtn.addEventListener('click', () => {
-          const startLv = e.slotEnhance[key].lv;
-          for (let tries = 0; tries < 15; tries++) {
-            const res = e.enhanceSlot(key);
-            if (!res.ok || e.slotEnhance[key].lv > startLv) break;
-          }
-          this.renderEnhanceModal();
-        });
-      }
+      if (upBtn) upBtn.addEventListener('click', () => { const sLv = e.slotEnhance[key].lv; for (let i = 0; i < 15; i++) { const r = e.enhanceSlot(key); if (!r.ok || e.slotEnhance[key].lv > sLv) break; } this.renderEnhanceModal(); });
     }
 
     // ========================================================
-    // 6. 世界地图 & Boss 追踪
+    // 6. 世界地图 & Boss 追踪（显示越级警告与 Boss 暗金保底概率）
     // ========================================================
     renderMapsModal() {
       const e = this.engine;
-      this.modalTitleEl.innerHTML = `<span>◈ 玛法世界传送阵 · 红名领主实时追踪</span>`;
+      const pityPct = Math.min(100, Math.round((0.15 + (e.player.bossPity || 0) * 0.14) * 100));
+      this.modalTitleEl.innerHTML = `<span>◈ 玛法世界传送阵 · 红名领主（暗金爆率 ${pityPct}%）</span>`;
 
       const cards = D.MAPS.map(m => {
         const locked = !m.safe && m.index > e.unlockedMapIdx;
         const isCurrent = e.currentMapId === m.id;
+        const pen = !m.safe ? e.getLevelPenalty(m.mobLv) : { suppressed: false };
         const setCfg = D.TIER_ITEMS[m.tier] && D.TIER_ITEMS[m.tier].setId ? D.SETS[D.TIER_ITEMS[m.tier].setId] : null;
         return `
           <div class="map-card ${isCurrent ? 'current' : ''} ${locked ? 'locked' : ''}">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <span style="font-size:14px;font-weight:700;color:${m.theme.accent}">${m.name}</span>
-              <span style="font-size:11px;color:#94a3b8;">${m.safe ? '安全区' : `T${m.tier} · 暗金高爆`}</span>
+              <span style="font-size:11px;color:${pen.suppressed ? '#f43f5e' : '#94a3b8'};">${m.safe ? '安全区' : (pen.suppressed ? `☠ 越级-${pen.reductionPct}%` : `T${m.tier} · Lv.${m.mobLv}`)}</span>
             </div>
             <div style="font-size:11px;color:var(--text-sub);">${m.sub}</div>
             ${!m.safe ? `
-              <div style="font-size:11px;color:#cbd5e1;">掉落：${setCfg ? `<span style="color:${setCfg.color};font-weight:700">${setCfg.name}</span>` : '新手装'} · <span style="color:#e6b35a;">暗金威能装</span></div>
+              <div style="font-size:11px;color:#cbd5e1;">精英产出：${setCfg ? `<span style="color:${setCfg.color};font-weight:700">${setCfg.name}</span>` : '新手装'} · <span style="color:#e6b35a;">Boss专属暗金</span></div>
               <div style="font-size:11px;" id="map_boss_cd_${m.id}">检测中...</div>
-            ` : `<div style="font-size:11px;color:#4ade80;">主城自动回满生命内力，安全休整。</div>`}
+            ` : `<div style="font-size:11px;color:#4ade80;">主城自动回满生命，安全休整。</div>`}
             <div style="margin-top:4px;">
               ${locked
                 ? `<button class="ww-btn sm" disabled style="opacity:0.5;cursor:not-allowed;width:100%;justify-content:center;">🔒 击杀上张图 Boss 解锁</button>`
@@ -849,43 +874,23 @@
       }).join('');
 
       this.modalBodyEl.innerHTML = `<div class="map-grid">${cards}</div>`;
-      this.modalBodyEl.querySelectorAll('[data-gomap]').forEach(btn => {
-        btn.addEventListener('click', () => { if (e.enterMap(btn.dataset.gomap)) this.closeModal(); });
-      });
+      this.modalBodyEl.querySelectorAll('[data-gomap]').forEach(btn => { btn.addEventListener('click', () => { if (e.enterMap(btn.dataset.gomap)) this.closeModal(); }); });
       this.updateHUD();
     }
 
     // ========================================================
-    // 7. 免费全功能内挂 & 存档管理
+    // 7. 内挂与存档
     // ========================================================
     renderAutoModal() {
-      const e = this.engine;
-      const a = e.auto;
-      this.modalTitleEl.innerHTML = `<span>⚙ 免费全功能良心内挂 & 本地存档管理</span>`;
-
+      const e = this.engine, a = e.auto;
+      this.modalTitleEl.innerHTML = `<span>⚙ 免费全功能良心内挂 & 存档管理</span>`;
       this.modalBodyEl.innerHTML = `
-        <div class="setting-row">
-          <div><label>开启自动挂机战斗 [快捷键 F]</label><div class="setting-desc">自动寻怪、普攻、追击红名 Boss，完全免费零门槛</div></div>
-          <input type="checkbox" id="optAutoEnabled" ${a.enabled ? 'checked' : ''} />
-        </div>
-        <div class="setting-row">
-          <div><label>自动释放全套战神技能与青龙召唤</label><div class="setting-desc">自动触发暗金威能形变与技能树大招</div></div>
-          <input type="checkbox" id="optUseSkills" ${a.useSkills ? 'checked' : ''} />
-        </div>
-        <div class="setting-row">
-          <div><label>自动磁吸拾取掉落物与暗金光柱</label><div class="setting-desc">优先拾取高阶与暗金装备，绝不漏掉一件威能神装</div></div>
-          <input type="checkbox" id="optAutoPickup" ${a.autoPickup ? 'checked' : ''} />
-        </div>
-        <div class="setting-row">
-          <div><label>自动躲避 Boss 红色预警技能圈</label><div class="setting-desc">检测到 Boss 蓄力高伤大招时自动走位或瞬步规避</div></div>
-          <input type="checkbox" id="optDodgeBoss" ${a.dodgeBossSkill ? 'checked' : ''} />
-        </div>
-        <div class="setting-row">
-          <div><label>拾取到更高评分装备时自动穿戴（无损继承强化）</label><div class="setting-desc">若你正在精心配暗金威能流派，建议保持关闭手动换装</div></div>
-          <input type="checkbox" id="optAutoEquip" ${a.autoEquipBetter ? 'checked' : ''} />
-        </div>
-        <div class="setting-row">
-          <div><label>拾取自动回收阈值（暗金装备永不自动回收）</label><div class="setting-desc">低阶废装自动换金币与黑铁矿</div></div>
+        <div class="setting-row"><div><label>开启自动挂机战斗 [F]</label><div class="setting-desc">智能识别你装配的 5 个暗黑4技能，自动基础产怒 + 核心连发</div></div><input type="checkbox" id="optAutoEnabled" ${a.enabled ? 'checked' : ''} /></div>
+        <div class="setting-row"><div><label>自动释放技能栏技能</label><div class="setting-desc">自动衔接防御、聚怪战吼、召唤、核心与终极技能</div></div><input type="checkbox" id="optUseSkills" ${a.useSkills ? 'checked' : ''} /></div>
+        <div class="setting-row"><div><label>自动磁吸拾取掉落物与光柱</label><div class="setting-desc">优先捡取精英紫/橙/红装与 Boss 暗金巨柱</div></div><input type="checkbox" id="optAutoPickup" ${a.autoPickup ? 'checked' : ''} /></div>
+        <div class="setting-row"><div><label>自动躲避精英词缀（熔火/冰冻/雷暴）与 Boss 红圈</label><div class="setting-desc">检测危险预警圈时自动走位或瞬步躲开</div></div><input type="checkbox" id="optDodgeBoss" ${a.dodgeBossSkill ? 'checked' : ''} /></div>
+        <div class="setting-row"><div><label>拾取到更高评分装备时自动穿戴</label><div class="setting-desc">建议手动挑暗金威能与套装词条</div></div><input type="checkbox" id="optAutoEquip" ${a.autoEquipBetter ? 'checked' : ''} /></div>
+        <div class="setting-row"><div><label>拾取自动回收阈值（暗金永不自动回收）</label><div class="setting-desc">低阶废装自动折算金币与黑铁矿</div></div>
           <select id="optSalvageBelow">
             <option value="-1" ${a.autoSalvageBelow === -1 ? 'selected' : ''}>关闭自动回收</option>
             <option value="0"  ${a.autoSalvageBelow === 0 ? 'selected' : ''}>自动回收 普通(白)</option>
@@ -894,172 +899,91 @@
             <option value="3"  ${a.autoSalvageBelow === 3 ? 'selected' : ''}>自动回收 史诗(紫) 及以下</option>
           </select>
         </div>
-        <div class="setting-row">
-          <div><label>自动喝药血量阈值：<b id="lblHpThresh" style="color:var(--teal)">${Math.round(a.autoPotionHp * 100)}%</b></label><div class="setting-desc">低于此比例自动饮用免费声痕治疗剂</div></div>
-          <input type="range" id="optHpThresh" min="25" max="90" value="${Math.round(a.autoPotionHp * 100)}" />
-        </div>
-
+        <div class="setting-row"><div><label>自动喝药血量阈值：<b id="lblHpThresh" style="color:var(--teal)">${Math.round(a.autoPotionHp * 100)}%</b></label></div><input type="range" id="optHpThresh" min="25" max="90" value="${Math.round(a.autoPotionHp * 100)}" /></div>
         <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-gold);">
-          <div style="font-size:14px;font-weight:700;color:var(--gold-bright);margin-bottom:8px;">◈ 本地存档与备份（每15秒自动保存，兼容离线挂机收益）</div>
+          <div style="font-size:14px;font-weight:700;color:var(--gold-bright);margin-bottom:8px;">◈ 本地存档与备份</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="ww-btn sm active" id="btnExportSave">导出存档文本</button>
             <button class="ww-btn sm gold" id="btnImportSave">从下方导入存档</button>
-            <button class="ww-btn sm danger" id="btnResetSave">重置新存档</button>
+            <button class="ww-btn sm danger" id="btnResetSave">重置 v3.0 新档</button>
           </div>
-          <textarea class="save-io-area" id="saveIoArea" placeholder="点击「导出存档文本」可复制备份；或粘贴备份 JSON 后点击「从下方导入存档」..."></textarea>
+          <textarea class="save-io-area" id="saveIoArea" placeholder="可复制导出 JSON 备份，或粘贴后点击导入..."></textarea>
         </div>
       `;
 
-      const bindCheck = (id, key) => {
-        document.getElementById(id).addEventListener('change', ev => { a[key] = ev.target.checked; e.saveGame(true); });
-      };
-      bindCheck('optAutoEnabled', 'enabled');
-      bindCheck('optUseSkills', 'useSkills');
-      bindCheck('optAutoPickup', 'autoPickup');
-      bindCheck('optDodgeBoss', 'dodgeBossSkill');
-      bindCheck('optAutoEquip', 'autoEquipBetter');
-
+      const bindCheck = (id, key) => { document.getElementById(id).addEventListener('change', ev => { a[key] = ev.target.checked; e.saveGame(true); }); };
+      bindCheck('optAutoEnabled', 'enabled'); bindCheck('optUseSkills', 'useSkills'); bindCheck('optAutoPickup', 'autoPickup'); bindCheck('optDodgeBoss', 'dodgeBossSkill'); bindCheck('optAutoEquip', 'autoEquipBetter');
       document.getElementById('optSalvageBelow').addEventListener('change', ev => { a.autoSalvageBelow = Number(ev.target.value); e.saveGame(true); });
-      document.getElementById('optHpThresh').addEventListener('input', ev => {
-        const v = Number(ev.target.value);
-        document.getElementById('lblHpThresh').textContent = v + '%';
-        a.autoPotionHp = v / 100;
-      });
+      document.getElementById('optHpThresh').addEventListener('input', ev => { const v = Number(ev.target.value); document.getElementById('lblHpThresh').textContent = v + '%'; a.autoPotionHp = v / 100; });
 
       const area = document.getElementById('saveIoArea');
-      document.getElementById('btnExportSave').addEventListener('click', () => {
-        area.value = JSON.stringify(e.exportSaveData());
-        area.select();
-        e.addLog('存档数据已导出到文本框！', '#5eead4');
-      });
+      document.getElementById('btnExportSave').addEventListener('click', () => { area.value = JSON.stringify(e.exportSaveData()); area.select(); e.addLog('存档数据已导出！', '#5eead4'); });
       document.getElementById('btnImportSave').addEventListener('click', () => {
-        try {
-          const parsed = JSON.parse(area.value.trim());
-          const res = e.loadGame(parsed);
-          if (res && res.loaded) { e.saveGame(true); e.addLog('✦ 存档导入成功！', '#4ade80'); this.closeModal(); }
-          else alert('存档格式无效！');
-        } catch (err) { alert('JSON 解析失败：' + err.message); }
+        try { const parsed = JSON.parse(area.value.trim()); const res = e.loadGame(parsed); if (res && res.loaded) { e.saveGame(true); this.buildSkillBar(); this.closeModal(); } else alert('存档格式无效！'); }
+        catch (err) { alert('JSON 解析失败：' + err.message); }
       });
       document.getElementById('btnResetSave').addEventListener('click', () => {
-        if (confirm('确定要清空当前进度，重新从 Lv.1 开始吗？')) {
-          localStorage.removeItem('ww_mir_legend_save_v1');
-          e.resetState();
-          e.saveGame(true);
-          this.closeModal();
-        }
+        if (confirm('确定清空当前进度，重新从 v3.0 Lv.1 开始吗？')) { localStorage.removeItem('ww_mir_legend_save_v1'); e.resetState(); e.saveGame(true); this.buildSkillBar(); this.closeModal(); }
       });
     }
 
-    // ========================================================
-    // 8. 离线收益报告弹窗
-    // ========================================================
     renderOfflineModal(report) {
       if (!report) return;
       this.modalTitleEl.innerHTML = `<span>✦ 离线共鸣收益报告</span>`;
       const dropsHtml = report.gearDrops.map(it => {
         const rar = D.RARITIES[it.rarity] || D.RARITIES[0];
-        return `<span style="display:inline-block;padding:3px 8px;margin:3px;border:1px solid ${rar.color};color:${it.rarity === 6 ? '#fde68a' : rar.color};background:${rar.bg};font-size:12px;">${it.rarity === 6 ? '♛ ' : (it.setId ? '★' : '')}${it.name}</span>`;
+        return `<span style="display:inline-block;padding:3px 8px;margin:3px;border:1px solid ${rar.color};color:${rar.color};background:${rar.bg};font-size:12px;">${it.setId ? '★' : ''}${it.name}</span>`;
       }).join('');
-
       this.modalBodyEl.innerHTML = `
-        <div style="text-align:center;margin-bottom:14px;">
-          <div style="font-size:15px;color:var(--teal);font-weight:700;">你离线挂机了 ${fmtDurationCN(report.seconds)}（挂机区域：${report.mapName}）</div>
-          <div style="font-size:12px;color:var(--text-sub);margin-top:4px;">苍雷青龙为你持续镇守玛法，以下是全部免费结算战利品：</div>
-        </div>
+        <div style="text-align:center;margin-bottom:14px;"><div style="font-size:15px;color:var(--teal);font-weight:700;">离线挂机 ${fmtDurationCN(report.seconds)}（${report.mapName}）</div></div>
         <div class="stat-grid" style="margin-bottom:14px;font-size:13px;">
-          <div class="stat-row"><span class="stat-k">离线斩杀怪物</span><span class="stat-v">${report.totalKills.toLocaleString()} 只</span></div>
-          <div class="stat-row"><span class="stat-k">击杀红名领主</span><span class="stat-v" style="color:#fda4af">${report.bossKills} 只</span></div>
-          <div class="stat-row"><span class="stat-k">获得经验值</span><span class="stat-v highlight">+${report.expGain.toLocaleString()}${report.lvUp > 0 ? ` (连升${report.lvUp}级!)` : ''}</span></div>
+          <div class="stat-row"><span class="stat-k">清扫气氛组</span><span class="stat-v">${report.totalKills.toLocaleString()} 只</span></div>
+          <div class="stat-row"><span class="stat-k">猎杀词缀精英</span><span class="stat-v" style="color:#fbbf24">${report.bossKills} 只</span></div>
+          <div class="stat-row"><span class="stat-k">获得经验</span><span class="stat-v highlight">+${report.expGain.toLocaleString()}${report.lvUp > 0 ? ` (+${report.lvUp}级!)` : ''}</span></div>
           <div class="stat-row"><span class="stat-k">获得金币</span><span class="stat-v gold">+${report.goldGain.toLocaleString()}</span></div>
           <div class="stat-row"><span class="stat-k">获得黑铁矿</span><span class="stat-v highlight">+${report.oreGain.toLocaleString()}</span></div>
-          <div class="stat-row"><span class="stat-k">满包自动回收</span><span class="stat-v">${report.autoSalvagedCount} 件已折算</span></div>
+          <div class="stat-row"><span class="stat-k">满包自动折算</span><span class="stat-v">${report.autoSalvagedCount} 件</span></div>
         </div>
-        <div style="margin-bottom:14px;">
-          <div style="font-size:12px;color:var(--gold);margin-bottom:6px;">离线爆出极品/暗金装备（已存入背包）：</div>
-          <div>${dropsHtml || '<span style="color:#64748b">无新增背包装备</span>'}</div>
-        </div>
-        <div style="text-align:center;">
-          <button class="ww-btn gold" id="btnClaimOffline" style="padding:8px 28px;font-size:14px;">✦ 收入囊中，继续征战</button>
-        </div>
+        <div style="margin-bottom:14px;"><div style="font-size:12px;color:var(--gold);margin-bottom:6px;">离线战利品（暗金仅由在线击杀红名 Boss 掉落）：</div><div>${dropsHtml || '<span style="color:#64748b">无新增</span>'}</div></div>
+        <div style="text-align:center;"><button class="ww-btn gold" id="btnClaimOffline" style="padding:8px 28px;font-size:14px;">✦ 收入囊中</button></div>
       `;
       document.getElementById('btnClaimOffline').addEventListener('click', () => this.closeModal());
     }
 
-    // ========================================================
-    // 高级装备悬浮对比弹窗（含暗金威能 Roll 范围 + 传奇特戒效果）
-    // ========================================================
     showTooltip(item, ev, compareCurrent = true) {
-      const e = this.engine;
-      const rar = D.RARITIES[item.rarity] || D.RARITIES[0];
-      const slotName = D.SLOT_MAP[item.slot].name;
+      const e = this.engine, rar = D.RARITIES[item.rarity] || D.RARITIES[0];
       const cur = compareCurrent ? e.equipped[item.slot] : null;
       const scoreDiff = cur ? item.score - cur.score : item.score;
-      const enhLv = e.slotEnhance[item.slot].lv;
 
       let aspectHtml = '';
       if (item.aspect && D.ASPECT_MAP[item.aspect.id]) {
         const cfg = D.ASPECT_MAP[item.aspect.id];
-        aspectHtml = `
-          <div class="tt-aspect">
-            <div style="font-weight:700;color:#fbbf24;margin-bottom:2px;">
-              ♛ ${cfg.name} ${item.aspect.imprinted ? '(已刻印)' : ''}
-              <span style="color:#cbd5e1;font-weight:400;">[范围 ${cfg.min}~${cfg.max}${cfg.unit}]</span>
-            </div>
-            <div>${cfg.desc(item.aspect.val)}</div>
-          </div>
-        `;
+        aspectHtml = `<div class="tt-aspect"><div style="font-weight:700;color:#fbbf24;margin-bottom:2px;">♛ ${cfg.name} ${item.aspect.imprinted ? '(已刻印)' : ''} <span style="color:#cbd5e1;font-weight:400;">[${cfg.min}~${cfg.max}${cfg.unit}]</span></div><div>${cfg.desc(item.aspect.val)}</div></div>`;
       }
-
       let specialHtml = '';
       if (item.specialEffect && D.SPECIAL_EFFECTS[item.specialEffect]) {
         const sp = D.SPECIAL_EFFECTS[item.specialEffect];
-        specialHtml = `
-          <div class="tt-special" style="border-left-color:${sp.color}">
-            <b style="color:${sp.color}">◈ 传奇特技 · ${sp.name}</b><br/>${sp.desc}
-          </div>
-        `;
+        specialHtml = `<div class="tt-special" style="border-left-color:${sp.color}"><b style="color:${sp.color}">◈ 传奇特技 · ${sp.name}</b><br/>${sp.desc}</div>`;
       }
-
       let setHtml = '';
       if (item.setId && D.SETS[item.setId]) {
         const s = D.SETS[item.setId];
-        setHtml = `
-          <div class="tt-set">
-            <div style="color:${s.color};font-weight:700;">★ ${s.name}</div>
-            <div>[2件] ${s.bonuses[2].desc}</div>
-            <div>[4件] ${s.bonuses[4].desc}</div>
-            <div>[6件] ${s.bonuses[6].desc}</div>
-          </div>
-        `;
+        setHtml = `<div class="tt-set"><div style="color:${s.color};font-weight:700;">★ ${s.name}</div><div>[2件] ${s.bonuses[2].desc}</div><div>[4件] ${s.bonuses[4].desc}</div><div>[6件] ${s.bonuses[6].desc}</div></div>`;
       }
-
       const diffHtml = compareCurrent
         ? (scoreDiff >= 0 ? `<span class="tt-diff-up">▲ 战力评分 +${scoreDiff}</span>` : `<span class="tt-diff-dn">▼ 战力评分 ${scoreDiff}</span>`)
-        : `<span style="color:#fbbf24">当前已穿戴 · 部位强化 +${enhLv}</span>`;
+        : `<span style="color:#fbbf24">当前已穿戴 · 部位强化 +${e.slotEnhance[item.slot].lv}</span>`;
 
       this.tooltipEl.innerHTML = `
-        <div class="tt-head">
-          <span class="tt-name" style="color:${item.rarity === 6 ? '#fde68a' : rar.color}">${item.rarity === 6 ? '♛ ' : ''}${item.name}</span>
-          <span style="font-size:11px;color:${rar.color}">${rar.name} · T${item.tier}</span>
-        </div>
-        <div style="display:flex;justify-content:space-between;font-size:11px;color:#94a3b8;margin-bottom:6px;">
-          <span>部位：${slotName}</span>
-          <span>需求 Lv.${item.reqLv}</span>
-        </div>
+        <div class="tt-head"><span class="tt-name" style="color:${item.rarity === 6 ? '#fde68a' : rar.color}">${item.rarity === 6 ? '♛ ' : ''}${item.name}</span><span style="font-size:11px;color:${rar.color}">${rar.name} · T${item.tier}</span></div>
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:#94a3b8;margin-bottom:6px;"><span>部位：${D.SLOT_MAP[item.slot].name}</span><span>需求 Lv.${item.reqLv}</span></div>
         <div style="margin-bottom:6px;">${diffHtml}</div>
         ${item.atk ? `<div>基础攻击：<b style="color:#fff">+${item.atk}</b></div>` : ''}
         ${item.def ? `<div>基础防御：<b style="color:#fff">+${item.def}</b></div>` : ''}
         ${item.hp  ? `<div>基础生命：<b style="color:#fff">+${item.hp}</b></div>` : ''}
-        ${item.affixes && item.affixes.length > 0
-          ? `<div style="margin-top:6px;padding-top:5px;border-top:1px solid rgba(255,255,255,0.1);">${item.affixes.map(af => `<div class="tt-affix">✦ ${fmtAffix(af)}</div>`).join('')}</div>`
-          : ''
-        }
-        ${aspectHtml}
-        ${specialHtml}
-        ${setHtml}
-        <div style="margin-top:7px;font-size:10px;color:#64748b;">
-          ${compareCurrent ? '左键点击穿戴（自动继承强化） · 右键锁定/解锁' : '点击可直达该部位强化锻造'}
-        </div>
+        ${item.affixes && item.affixes.length > 0 ? `<div style="margin-top:6px;padding-top:5px;border-top:1px solid rgba(255,255,255,0.1);">${item.affixes.map(af => `<div class="tt-affix">✦ ${fmtAffix(af)}</div>`).join('')}</div>` : ''}
+        ${aspectHtml}${specialHtml}${setHtml}
+        <div style="margin-top:7px;font-size:10px;color:#64748b;">${compareCurrent ? '左键点击穿戴（无损继承强化） · 右键上锁' : '点击直达该部位强化锻造'}</div>
       `;
       this.tooltipEl.style.borderColor = rar.color;
       this.tooltipEl.style.display = 'block';
@@ -1067,19 +991,14 @@
     }
 
     moveTooltip(ev) {
-      const pad = 16;
-      const w = 285, h = this.tooltipEl.offsetHeight || 260;
-      let left = ev.clientX + pad;
-      let top = ev.clientY + pad;
+      const pad = 16, w = 285, h = this.tooltipEl.offsetHeight || 260;
+      let left = ev.clientX + pad, top = ev.clientY + pad;
       if (left + w > window.innerWidth - 10) left = ev.clientX - w - pad;
       if (top + h > window.innerHeight - 10) top = window.innerHeight - h - 10;
       this.tooltipEl.style.left = Math.max(8, left) + 'px';
       this.tooltipEl.style.top = Math.max(8, top) + 'px';
     }
-
-    hideTooltip() {
-      this.tooltipEl.style.display = 'none';
-    }
+    hideTooltip() { this.tooltipEl.style.display = 'none'; }
   }
 
   global.GameUI = GameUI;
