@@ -18,6 +18,7 @@
       this.dpr = Math.min(window.devicePixelRatio || 1, 2);
       this.cutinImages = {};
       this.heroSprites = {};
+      this.mobSprites = {};
       if (typeof Image !== 'undefined') {
         const img = new Image();
         img.src = 'assets/carlotta_ult_cutin.jpg';
@@ -28,6 +29,17 @@
         this.heroSprites.rover_thunder = sr;
       }
       this.resize();
+    }
+
+    getMobImage(src) {
+      if (!src || typeof Image === 'undefined') return null;
+      let im = this.mobSprites[src];
+      if (!im) {
+        im = new Image();
+        im.src = src;
+        this.mobSprites[src] = im;
+      }
+      return (im.complete && im.naturalWidth > 0) ? im : null;
     }
 
     resize() {
@@ -128,11 +140,20 @@
 
         ctx.save();
         ctx.imageSmoothingEnabled = false;
+        const cxTile = Math.floor(cx / tileSize);
+        const cyTile = Math.floor(cy / tileSize);
         for (let ty = ty0; ty <= ty1; ty++) {
           for (let tx = tx0; tx <= tx1; tx++) {
-            const r = PA.hash2(tx, ty, map.index + 17);
-            const v = r < 0.56 ? 0 : (r < 0.74 ? 1 : (r < 0.88 ? 2 : 3));
-            const tile = pack.tiles[v];
+            const onMainRoad = Math.abs(tx - cxTile) <= 1 && ty >= cyTile;
+            const onCrossRoad = map.safe && Math.abs(ty - cyTile) <= 1 && tx >= 2 && tx <= Math.floor(map.width / tileSize) - 3;
+            let tile;
+            if ((onMainRoad || onCrossRoad) && pack.roadTile && !pack.roadTile._headless) {
+              tile = pack.roadTile;
+            } else {
+              const r = PA.hash2(tx, ty, map.index + 17);
+              const v = r < 0.54 ? 0 : (r < 0.72 ? 1 : (r < 0.86 ? 2 : 3));
+              tile = pack.tiles[v];
+            }
             if (tile && !tile._headless) {
               ctx.drawImage(tile, tx * tileSize, ty * tileSize, tileSize, tileSize);
             }
@@ -178,8 +199,8 @@
       ctx.save();
       ctx.font = '700 12px "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillStyle = map.safe ? 'rgba(232, 206, 146, 0.72)' : 'rgba(248, 173, 186, 0.62)';
-      ctx.fillText(map.safe ? '✦ 比奇圣城 · 初雪庇护广场 ✦' : `✦ 领主石阵 · ${map.boss ? map.boss.name : ''} ✦`, cx, cy + (map.safe ? 148 : 112));
+      ctx.fillStyle = map.safe ? 'rgba(232, 206, 146, 0.78)' : 'rgba(248, 173, 186, 0.70)';
+      ctx.fillText(map.safe ? '✦ 今州城 · 边庭中枢信标广场 ✦' : `✦ 残象无音区 · ${map.boss ? map.boss.name : ''} ✦`, cx, cy + (map.safe ? 148 : 112));
       ctx.restore();
 
       ctx.strokeStyle = 'rgba(200, 168, 107, 0.35)';
@@ -193,6 +214,7 @@
       const pack = PA.getMapThemePack(map);
       if (!pack || !pack.props) return;
       const scaleMap = {
+        beacon: 1.65, crystal_cluster: 1.5,
         house: 1.5, gate: 1.5, pine: 1.55, lantern: 1.5,
         fence: 1.45, rune_pillar: 1.5, signpost: 1.4,
       };
@@ -204,11 +226,12 @@
         const sc = scaleMap[pr.kind] || 1.5;
         const dw = Math.round(sp.width * sc);
         const dh = Math.round(sp.height * sc);
+        const floatY = pr.kind === 'beacon' ? Math.round(Math.sin(t * 2.6 + pr.x) * 3.5) : 0;
         const dx = Math.round(pr.x - dw * 0.5);
-        const dy = Math.round(pr.y - dh * 0.85);
+        const dy = Math.round(pr.y - dh * 0.85 + floatY);
         if (dx + dw < this.camX - 40 || dx > this.camX + this.viewW + 40 ||
             dy + dh < this.camY - 40 || dy > this.camY + this.viewH + 40) continue;
-        ctx.fillStyle = 'rgba(5, 9, 16, 0.36)';
+        ctx.fillStyle = 'rgba(5, 9, 16, 0.38)';
         ctx.beginPath();
         ctx.ellipse(pr.x, pr.y + 4, dw * 0.42, Math.max(8, dh * 0.12), 0, 0, Math.PI * 2);
         ctx.fill();
@@ -268,28 +291,48 @@
         ctx.globalAlpha = alpha;
 
         if (z.kind === 'field') {
-          // 万刃剑阵：紫色星辉法阵 + 8把高速旋转光剑
-          ctx.strokeStyle = '#c084fc';
-          ctx.fillStyle = 'rgba(192, 132, 252, 0.12)';
+          // 漂泊者【时滞·定格星阵】：高雅轻透时钟星环 + 8把高速旋转金紫光刃（绝不遮挡人物！）
+          ctx.strokeStyle = 'rgba(216, 180, 254, 0.65)';
+          ctx.fillStyle = 'rgba(192, 132, 252, 0.07)';
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
-          ctx.rotate(t * 2.8);
+          ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius * 0.86, 0, Math.PI * 2);
+          ctx.stroke();
+          // 时滞刻度指针
+          ctx.rotate(-t * 1.1);
+          for (let k = 0; k < 12; k++) {
+            const a = (Math.PI * 2 * k) / 12;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(a) * z.radius * 0.86, Math.sin(a) * z.radius * 0.86);
+            ctx.lineTo(Math.cos(a) * z.radius, Math.sin(a) * z.radius);
+            ctx.stroke();
+          }
+          ctx.rotate(t * 4.2);
           for (let i = 0; i < 8; i++) {
             const a = (Math.PI * 2 * i) / 8;
             ctx.save();
             ctx.rotate(a);
-            ctx.fillStyle = '#e9d5ff';
-            ctx.fillRect(z.radius * 0.68, -2, 22, 4);
+            ctx.fillStyle = '#fde68a';
+            ctx.beginPath();
+            ctx.moveTo(z.radius * 0.72 + 16, 0);
+            ctx.lineTo(z.radius * 0.72, -3.5);
+            ctx.lineTo(z.radius * 0.72 - 8, 0);
+            ctx.lineTo(z.radius * 0.72, 3.5);
+            ctx.closePath();
+            ctx.fill();
             ctx.restore();
           }
         } else if (z.kind === 'vortex') {
-          // 声痕黑洞引力漩涡
+          // 声痕引力漩涡
           ctx.rotate(-t * 3.2);
           ctx.strokeStyle = '#4ade80';
-          ctx.fillStyle = 'rgba(16, 185, 129, 0.12)';
+          ctx.fillStyle = 'rgba(16, 185, 129, 0.10)';
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
@@ -300,88 +343,11 @@
           ctx.beginPath();
           ctx.arc(0, 0, z.radius * 0.45, 0, Math.PI * 2);
           ctx.stroke();
-        } else if (z.kind === 'mirror_theater') {
-          // 珂莱塔【入冬叹调·镜箔剧场】：旋转菱形冰晶剧场 + 四角镜柱 + 碎钻漩涡
-          ctx.fillStyle = 'rgba(56, 189, 248, 0.10)';
-          ctx.strokeStyle = '#38bdf8';
-          ctx.lineWidth = 2.2;
-          ctx.beginPath();
-          ctx.moveTo(0, -z.radius); ctx.lineTo(z.radius, 0); ctx.lineTo(0, z.radius); ctx.lineTo(-z.radius, 0);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-
-          ctx.rotate(t * 0.9);
-          ctx.strokeStyle = '#a5f3fc';
-          ctx.lineWidth = 1.4;
-          ctx.setLineDash([10, 7]);
-          ctx.beginPath();
-          ctx.arc(0, 0, z.radius * 0.65, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          for (let i = 0; i < 4; i++) {
-            const a = (Math.PI * 0.5) * i;
-            const px = Math.cos(a) * z.radius * 0.78, py = Math.sin(a) * z.radius * 0.78;
-            ctx.fillStyle = '#e8f4ff';
-            ctx.beginPath();
-            ctx.moveTo(px, py - 12); ctx.lineTo(px + 6, py); ctx.lineTo(px, py + 12); ctx.lineTo(px - 6, py);
-            ctx.closePath();
-            ctx.fill();
-          }
-        } else if (z.kind === 'dazzle_mines') {
-          // 示我璀璨 B【滞空霜爆】冰晶雷区
-          ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
-          ctx.strokeStyle = '#a5f3fc';
-          ctx.lineWidth = 1.6;
-          ctx.setLineDash([6, 6]);
-          ctx.beginPath();
-          ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.setLineDash([]);
-          for (let i = 0; i < 6; i++) {
-            const a = (Math.PI * 2 * i) / 6 + t * 0.6;
-            const r = z.radius * 0.55;
-            ctx.fillStyle = i % 2 === 0 ? '#a5f3fc' : '#e11d48';
-            ctx.beginPath();
-            ctx.arc(Math.cos(a) * r, Math.sin(a) * r, 4, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        } else if (z.kind === 'mirror_ring') {
-          // 珂莱塔终极【美或死·万镜崩塌】：6 面巨型悬浮冰镜交错折射激光网！
-          const pts = [];
-          for (let i = 0; i < 6; i++) {
-            const a = (Math.PI * 2 * i) / 6 + t * 0.45;
-            pts.push({ x: Math.cos(a) * z.radius * 0.88, y: Math.sin(a) * z.radius * 0.88 });
-          }
-          ctx.strokeStyle = 'rgba(165, 243, 252, 0.55)';
-          ctx.lineWidth = 2.2;
-          for (let i = 0; i < 6; i++) {
-            const p1 = pts[i], p2 = pts[(i + 2) % 6];
-            ctx.beginPath();
-            ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y);
-            ctx.stroke();
-          }
-          ctx.strokeStyle = '#e11d48';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(0, 0, z.radius * (0.2 + (1 - z.timer / 6.0) * 0.75), 0, Math.PI * 2);
-          ctx.stroke();
-          pts.forEach(pt => {
-            ctx.fillStyle = '#e8f4ff';
-            ctx.strokeStyle = '#38bdf8';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(pt.x, pt.y - 16); ctx.lineTo(pt.x + 10, pt.y); ctx.lineTo(pt.x, pt.y + 16); ctx.lineTo(pt.x - 10, pt.y);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-          });
         } else {
-          // 熔岩火海
+          // 炽痕裂地
           const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, z.radius);
-          grad.addColorStop(0, 'rgba(254, 240, 138, 0.48)');
-          grad.addColorStop(0.55, 'rgba(251, 146, 60, 0.36)');
+          grad.addColorStop(0, 'rgba(254, 240, 138, 0.44)');
+          grad.addColorStop(0.55, 'rgba(251, 146, 60, 0.30)');
           grad.addColorStop(1, 'rgba(244, 63, 94, 0)');
           ctx.fillStyle = grad;
           ctx.beginPath();
@@ -433,13 +399,24 @@
         ctx.save();
         ctx.translate(pr.x, pr.y);
         ctx.rotate(Math.atan2(pr.vy, pr.vx));
+        // 鸣潮风格多层流光尾迹 + 欧泊菱晶弹头
+        const tailGrad = ctx.createLinearGradient(-34, 0, 14, 0);
+        tailGrad.addColorStop(0, 'rgba(255,255,255,0)');
+        tailGrad.addColorStop(0.55, (pr.color || '#38bdf8') + 'aa');
+        tailGrad.addColorStop(1, '#ffffff');
+        ctx.fillStyle = tailGrad;
+        ctx.beginPath();
+        ctx.moveTo(16, 0); ctx.lineTo(-34, -5); ctx.lineTo(-24, 0); ctx.lineTo(-34, 5);
+        ctx.closePath();
+        ctx.fill();
+
         ctx.shadowColor = pr.color;
-        ctx.shadowBlur = 12;
+        ctx.shadowBlur = 14;
         ctx.fillStyle = '#ffffff';
         ctx.strokeStyle = pr.color;
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.moveTo(16, 0); ctx.lineTo(-10, -7); ctx.lineTo(-4, 0); ctx.lineTo(-10, 7);
+        ctx.moveTo(18, 0); ctx.lineTo(2, -6.5); ctx.lineTo(-10, 0); ctx.lineTo(2, 6.5);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
@@ -454,17 +431,36 @@
         const prog = 1 - Math.max(0, c.timer / c.duration);
         ctx.save();
         ctx.translate(c.x, c.y);
-        ctx.fillStyle = 'rgba(244, 63, 94, 0.14)';
-        ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
-        ctx.lineWidth = 2;
+        const bgGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, c.radius);
+        bgGrad.addColorStop(0, 'rgba(225, 29, 72, 0.05)');
+        bgGrad.addColorStop(0.8, 'rgba(225, 29, 72, 0.18)');
+        bgGrad.addColorStop(1, 'rgba(244, 63, 94, 0.42)');
+        ctx.fillStyle = bgGrad;
+        ctx.strokeStyle = 'rgba(251, 113, 133, 0.92)';
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
         ctx.arc(0, 0, c.radius, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = 'rgba(244, 63, 94, 0.28)';
+
+        ctx.fillStyle = 'rgba(225, 29, 72, 0.30)';
         ctx.beginPath();
         ctx.arc(0, 0, c.radius * prog, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        // 四芒星预警刻度
+        ctx.fillStyle = '#fecdd3';
+        for (let i = 0; i < 4; i++) {
+          const a = (Math.PI * 0.5) * i;
+          const sx = Math.cos(a) * c.radius, sy = Math.sin(a) * c.radius;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy - 6); ctx.lineTo(sx + 5, sy); ctx.lineTo(sx, sy + 6); ctx.lineTo(sx - 5, sy);
+          ctx.closePath();
+          ctx.fill();
+        }
         ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#fecdd3';
@@ -1184,26 +1180,53 @@
         ctx.restore();
       }
 
-      const PA = global.PIXEL_ART;
-      const frame = Math.floor(t * 4.5 + (m.id || 0)) & 1;
-      const sp = PA && PA.getMobSprite ? PA.getMobSprite(m, frame, m.hitFlash > 0) : null;
-      if (sp && !sp._headless) {
+      // 优先渲染 40 种《鸣潮》高精细官方透明残象/Boss PNG 精灵（与主角精绘 Q 版同级画质！）
+      const hdImg = m.sprite ? this.getMobImage(m.sprite) : null;
+      if (hdImg) {
         ctx.save();
-        ctx.imageSmoothingEnabled = false;
-        const facingX = (m.vx || 0) < -4 ? -1 : 1;
-        ctx.scale(facingX, 1);
-        const sc = m.isBoss ? 2.0 : (m.isElite ? 1.85 : 1.65);
-        const dw = Math.round(sp.width * sc);
-        const dh = Math.round(sp.height * sc);
-        if (m.isBoss || m.isElite) {
-          ctx.shadowColor = m.isBoss ? '#f43f5e' : '#fbbf24';
-          ctx.shadowBlur = m.isBoss ? 14 : 8;
+        ctx.imageSmoothingEnabled = true;
+        const facingX = (m.vx || 0) > 6 ? -1 : 1; // 原图朝左为主，向右移动时水平镜像
+        const seed = (m.x || 0) * 0.03 + (m.y || 0) * 0.02;
+        const breath = 1 + Math.sin(t * 4.2 + seed) * 0.032;
+        const bob = Math.sin(t * 5.0 + seed) * (m.isBoss ? 3.2 : 2.0);
+        const drawSize = m.isBoss ? 128 : (m.isElite ? 84 : 52);
+        ctx.translate(0, Math.round(m.radius * 0.68 + bob));
+        ctx.scale(facingX * (2 - breath), breath);
+        if (m.hitFlash > 0) {
+          ctx.shadowColor = '#ffffff';
+          ctx.shadowBlur = 18;
+        } else if (m.isBoss) {
+          ctx.shadowColor = m.color || '#f43f5e';
+          ctx.shadowBlur = 16;
+        } else if (m.isElite) {
+          ctx.shadowColor = '#fbbf24';
+          ctx.shadowBlur = 10;
         }
-        ctx.drawImage(sp, Math.round(-dw * 0.5), Math.round(-dh + m.radius * 0.82 + pulse), dw, dh);
+        ctx.drawImage(hdImg, -drawSize * 0.5, -drawSize, drawSize, drawSize);
+        if (m.hitFlash > 0) {
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.45;
+          ctx.drawImage(hdImg, -drawSize * 0.5, -drawSize, drawSize, drawSize);
+        }
         ctx.restore();
       } else {
-        ctx.fillStyle = m.color || '#94a3b8';
-        ctx.beginPath(); ctx.arc(0, pulse, m.radius, 0, Math.PI * 2); ctx.fill();
+        const PA = global.PIXEL_ART;
+        const frame = Math.floor(t * 4.5 + (m.id || 0)) & 1;
+        const sp = PA && PA.getMobSprite ? PA.getMobSprite(m, frame, m.hitFlash > 0) : null;
+        if (sp && !sp._headless) {
+          ctx.save();
+          ctx.imageSmoothingEnabled = false;
+          const facingX = (m.vx || 0) < -4 ? -1 : 1;
+          ctx.scale(facingX, 1);
+          const sc = m.isBoss ? 2.0 : (m.isElite ? 1.85 : 1.65);
+          const dw = Math.round(sp.width * sc);
+          const dh = Math.round(sp.height * sc);
+          ctx.drawImage(sp, Math.round(-dw * 0.5), Math.round(-dh + m.radius * 0.82 + pulse), dw, dh);
+          ctx.restore();
+        } else {
+          ctx.fillStyle = m.color || '#94a3b8';
+          ctx.beginPath(); ctx.arc(0, pulse, m.radius, 0, Math.PI * 2); ctx.fill();
+        }
       }
 
       if (m.freezeTimer > 0) {
@@ -1225,7 +1248,7 @@
         ctx.stroke();
       }
 
-      const barTop = -(m.isBoss ? 78 : (m.isElite ? 52 : 34));
+      const barTop = -(m.isBoss ? 104 : (m.isElite ? 70 : 44));
       const showBar = m.isBoss || m.isElite || m.hp < m.maxHp;
       if (showBar) {
         const barW = m.isBoss ? 104 : (m.isElite ? 68 : 38);
@@ -1328,45 +1351,63 @@
           ctx.translate(ef.x, ef.y);
           ctx.rotate(ef.angle);
           ctx.globalAlpha = alpha;
+          const rad = ef.radius * (0.82 + p * 0.26);
           ctx.strokeStyle = ef.color;
           ctx.shadowColor = ef.color;
-          ctx.shadowBlur = 14;
-          ctx.lineWidth = 8 * (1 - p * 0.5);
+          ctx.shadowBlur = 18;
+          ctx.lineCap = 'round';
+          ctx.lineWidth = 12 * (1 - p * 0.55);
           ctx.beginPath();
-          ctx.arc(0, 0, ef.radius * (0.85 + p * 0.25), -1.1, 1.1);
+          ctx.arc(0, 0, rad, -1.18, 1.18);
+          ctx.stroke();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 3.5 * (1 - p * 0.5);
+          ctx.beginPath();
+          ctx.arc(0, 0, rad * 1.04, -1.02, 1.02);
           ctx.stroke();
         } else if (ef.type === 'halfmoon') {
           ctx.translate(ef.x, ef.y);
-          ctx.rotate(ef.angle);
+          ctx.rotate(ef.angle + p * 0.5);
           ctx.globalAlpha = alpha;
+          ctx.lineCap = 'round';
           ctx.strokeStyle = '#5eead4';
           ctx.shadowColor = '#5eead4';
-          ctx.shadowBlur = 20;
-          ctx.lineWidth = 18 * (1 - p * 0.65);
+          ctx.shadowBlur = 24;
+          ctx.lineWidth = 22 * (1 - p * 0.65);
           ctx.beginPath();
-          ctx.arc(0, 0, ef.radius * (0.7 + p * 0.35), -1.85, 1.85);
+          ctx.arc(0, 0, ef.radius * (0.68 + p * 0.36), -1.9, 1.9);
           ctx.stroke();
           ctx.strokeStyle = '#fde68a';
-          ctx.lineWidth = 5 * (1 - p * 0.5);
+          ctx.lineWidth = 7 * (1 - p * 0.55);
           ctx.beginPath();
-          ctx.arc(0, 0, ef.radius * (0.78 + p * 0.32), -1.65, 1.65);
+          ctx.arc(0, 0, ef.radius * (0.76 + p * 0.32), -1.7, 1.7);
+          ctx.stroke();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.5 * alpha;
+          ctx.beginPath();
+          ctx.arc(0, 0, ef.radius * (0.82 + p * 0.30), -1.5, 1.5);
           ctx.stroke();
         } else if (ef.type === 'cyclone_360') {
-          // 暗金威能形变：360° 苍青双层星璇剑阵！
           ctx.translate(ef.x, ef.y);
-          ctx.rotate(p * Math.PI * 2.5);
+          ctx.rotate(p * Math.PI * 2.8);
           ctx.globalAlpha = alpha;
+          ctx.lineCap = 'round';
           ctx.strokeStyle = '#38bdf8';
           ctx.shadowColor = '#5eead4';
-          ctx.shadowBlur = 22;
-          ctx.lineWidth = 14 * alpha;
+          ctx.shadowBlur = 24;
+          ctx.lineWidth = 16 * alpha;
           ctx.beginPath();
-          ctx.arc(0, 0, ef.radius * (0.55 + p * 0.45), 0, Math.PI * 1.75);
+          ctx.arc(0, 0, ef.radius * (0.52 + p * 0.48), 0, Math.PI * 1.78);
           ctx.stroke();
           ctx.strokeStyle = '#fde68a';
-          ctx.lineWidth = 6 * alpha;
+          ctx.lineWidth = 7 * alpha;
           ctx.beginPath();
-          ctx.arc(0, 0, ef.radius * (0.4 + p * 0.5), Math.PI, Math.PI * 2.8);
+          ctx.arc(0, 0, ef.radius * (0.38 + p * 0.52), Math.PI, Math.PI * 2.85);
+          ctx.stroke();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.5 * alpha;
+          ctx.beginPath();
+          ctx.arc(0, 0, ef.radius * (0.58 + p * 0.45), 0.15, Math.PI * 1.55);
           ctx.stroke();
         } else if (ef.type === 'fire_slash' || ef.type === 'meteor_blast') {
           ctx.translate(ef.x, ef.y);
@@ -1506,76 +1547,152 @@
           ctx.arc(0, 0, ef.radius, 0, Math.PI * 2);
           ctx.fill();
         } else if (ef.type === 'cryo_shot' || ef.type === 'prism_beam') {
+          // 珂莱塔欧泊冰晶枪口星芒 + 多层绯红/冰蓝流光弹道 + 命爆菱晶
           ctx.globalAlpha = alpha;
-          ctx.strokeStyle = ef.color || '#38bdf8';
-          ctx.shadowColor = ef.color || '#a5f3fc';
-          ctx.shadowBlur = 14;
-          ctx.lineWidth = (ef.width || 4.5) * alpha;
+          const dx = ef.tx - ef.x, dy = ef.ty - ef.y;
+          const ang = Math.atan2(dy, dx);
+          const len = Math.hypot(dx, dy);
+          ctx.save();
+          ctx.translate(ef.x, ef.y);
+          ctx.rotate(ang);
+          const bw = (ef.width || 5) * (1.25 - p * 0.5);
+          const bg = ctx.createLinearGradient(0, 0, len, 0);
+          bg.addColorStop(0, 'rgba(225, 29, 72, 0.25)');
+          bg.addColorStop(0.35, (ef.color || '#38bdf8') + 'cc');
+          bg.addColorStop(1, '#ffffff');
+          ctx.fillStyle = bg;
+          ctx.shadowColor = ef.color || '#38bdf8';
+          ctx.shadowBlur = 16;
           ctx.beginPath();
-          ctx.moveTo(ef.x, ef.y); ctx.lineTo(ef.tx, ef.ty);
-          ctx.stroke();
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = Math.max(1.5, (ef.width || 4.5) * 0.35 * alpha);
-          ctx.stroke();
+          ctx.moveTo(0, -bw * 0.22); ctx.lineTo(len, -bw * 0.55); ctx.lineTo(len + 10, 0);
+          ctx.lineTo(len, bw * 0.55); ctx.lineTo(0, bw * 0.22);
+          ctx.closePath();
+          ctx.fill();
+          // 枪口四芒星闪焰
+          if (p < 0.45) {
+            const ms = (1 - p / 0.45) * 14;
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.moveTo(ms, 0); ctx.lineTo(0, -ms * 0.35); ctx.lineTo(-ms * 0.5, 0); ctx.lineTo(0, ms * 0.35);
+            ctx.closePath();
+            ctx.fill();
+          }
+          // 命中端旋转菱晶花
+          ctx.fillStyle = '#e0f2fe';
+          const is = 7 * alpha;
+          ctx.beginPath();
+          ctx.moveTo(len, -is); ctx.lineTo(len + is * 0.8, 0); ctx.lineTo(len, is); ctx.lineTo(len - is * 0.8, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
         } else if (ef.type === 'cryo_shatter' || ef.type === 'dazzle_rain' || ef.type === 'mirror_collapse') {
+          // 珂莱塔欧泊多面体碎晶绽放（多层冰蓝/绯红菱形晶体 + 冲击波环 + 璀璨高光核）
           ctx.translate(ef.x, ef.y);
           ctx.globalAlpha = alpha;
-          const r = ef.radius * (0.28 + p * 0.82);
+          const r = ef.radius * (0.24 + p * 0.86);
           const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, r);
           grad.addColorStop(0, '#ffffff');
-          grad.addColorStop(0.45, (ef.color || '#38bdf8') + 'aa');
+          grad.addColorStop(0.32, (ef.color || '#38bdf8') + 'cc');
+          grad.addColorStop(0.7, 'rgba(225, 29, 72, 0.28)');
           grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
           ctx.fillStyle = grad;
           ctx.beginPath();
           ctx.arc(0, 0, r, 0, Math.PI * 2);
           ctx.fill();
-          const shards = ef.type === 'mirror_collapse' ? 12 : 8;
-          ctx.strokeStyle = ef.type === 'dazzle_rain' ? '#e11d48' : '#e8f4ff';
-          ctx.lineWidth = ef.type === 'mirror_collapse' ? 3 : 2;
+
+          // 锐利外扩冰晶冲击环
+          ctx.strokeStyle = ef.type === 'mirror_collapse' ? '#fda4af' : '#bae6fd';
+          ctx.lineWidth = (ef.type === 'mirror_collapse' ? 4 : 2.6) * alpha;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.94, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // 飞溅的多面体欧泊晶簇（红蓝交错菱晶碎片）
+          const shards = ef.type === 'mirror_collapse' ? 14 : (ef.type === 'dazzle_rain' ? 10 : 8);
           for (let i = 0; i < shards; i++) {
-            const a = (Math.PI * 2 * i) / shards + p * 0.6;
-            const sx = Math.cos(a) * r * 0.55, sy = Math.sin(a) * r * 0.55;
-            const ex = Math.cos(a) * r * 1.05, ey = Math.sin(a) * r * 1.05;
+            const a = (Math.PI * 2 * i) / shards + p * 0.45;
+            const d0 = r * (0.35 + (i % 3) * 0.16);
+            const sz = (ef.type === 'mirror_collapse' ? 14 : 9) * (1 - p * 0.35);
+            ctx.save();
+            ctx.rotate(a);
+            ctx.translate(d0, 0);
+            ctx.fillStyle = i % 3 === 0 ? '#e11d48' : (i % 2 === 0 ? '#38bdf8' : '#ffffff');
             ctx.beginPath();
-            ctx.moveTo(sx, sy); ctx.lineTo(ex, ey);
-            ctx.stroke();
+            ctx.moveTo(sz, 0); ctx.lineTo(0, -sz * 0.42); ctx.lineTo(-sz * 0.7, 0); ctx.lineTo(0, sz * 0.42);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
           }
         } else if (ef.type === 'sniper_beam' || ef.type === 'fatal_beam') {
+          // 珂莱塔【末路见行 / 死兆 / 致死以终】：猩红狙击激光准星 + 穿屏欧泊炮束 + 4重音爆晶环 + 碎晶飞溅！
           ctx.translate(ef.x, ef.y);
           ctx.rotate(ef.angle);
           ctx.globalAlpha = alpha;
-          const len = ef.length * Math.min(1, p * 3.4);
-          const w = ef.width * (1 - p * 0.45);
+          const len = ef.length * Math.min(1, p * 3.8);
+          const w = ef.width * (1.1 - p * 0.52);
           const isFatal = ef.type === 'fatal_beam';
-          const grad = ctx.createLinearGradient(0, -w * 0.5, 0, w * 0.5);
+
+          // 猩红激光瞄准细线延长穿屏
+          ctx.strokeStyle = isFatal ? 'rgba(225, 29, 72, 0.85)' : 'rgba(125, 211, 252, 0.7)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(0, 0); ctx.lineTo(ef.length * 1.15, 0);
+          ctx.stroke();
+
+          // 主光束
+          const grad = ctx.createLinearGradient(0, -w * 0.55, 0, w * 0.55);
           grad.addColorStop(0, 'rgba(225, 29, 72, 0)');
-          grad.addColorStop(0.22, isFatal ? 'rgba(225, 29, 72, 0.92)' : 'rgba(56, 189, 248, 0.85)');
+          grad.addColorStop(0.2, isFatal ? 'rgba(225, 29, 72, 0.95)' : 'rgba(56, 189, 248, 0.88)');
           grad.addColorStop(0.5, '#ffffff');
-          grad.addColorStop(0.78, 'rgba(165, 243, 252, 0.90)');
+          grad.addColorStop(0.8, 'rgba(165, 243, 252, 0.92)');
           grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
           ctx.fillStyle = grad;
           ctx.shadowColor = isFatal ? '#e11d48' : '#38bdf8';
-          ctx.shadowBlur = isFatal ? 28 : 18;
-          ctx.fillRect(0, -w * 0.44, len, w * 0.88);
+          ctx.shadowBlur = isFatal ? 32 : 20;
+          ctx.beginPath();
+          ctx.moveTo(0, -w * 0.48); ctx.lineTo(len, -w * 0.24); ctx.lineTo(len + 28, 0);
+          ctx.lineTo(len, w * 0.24); ctx.lineTo(0, w * 0.48);
+          ctx.closePath();
+          ctx.fill();
+
+          // 枪口菱形十字准框 + 沿途音爆环 + 碎晶火花
           ctx.strokeStyle = isFatal ? '#fde047' : '#e8f4ff';
           ctx.lineWidth = isFatal ? 3 : 2;
-          for (let k = 1; k <= (isFatal ? 3 : 2); k++) {
-            const rx = len * (k / (isFatal ? 3.6 : 2.6));
+          const rings = isFatal ? 4 : 2;
+          for (let k = 1; k <= rings; k++) {
+            const rx = len * (k / (rings + 0.6));
             ctx.beginPath();
-            ctx.ellipse(rx, 0, 8, w * 0.55, 0, 0, Math.PI * 2);
+            ctx.ellipse(rx, 0, 9, w * 0.62, 0, 0, Math.PI * 2);
             ctx.stroke();
           }
+          // 沿光束飘散的菱晶粒子
+          for (let s = 0; s < (isFatal ? 10 : 6); s++) {
+            const sx = len * ((s + 0.5) / (isFatal ? 10 : 6));
+            const sy = Math.sin(s * 2.4 + p * 8) * w * (0.45 + p * 0.5);
+            ctx.fillStyle = s % 2 === 0 ? '#e11d48' : '#bae6fd';
+            ctx.beginPath();
+            ctx.moveTo(sx + 6, sy); ctx.lineTo(sx, sy - 4); ctx.lineTo(sx - 6, sy); ctx.lineTo(sx, sy + 4);
+            ctx.closePath();
+            ctx.fill();
+          }
         } else if (ef.type === 'mob_death') {
+          // 鸣潮残象频率消散光尘（金/主题菱形数据粒子爆发）
           ctx.translate(ef.x, ef.y);
           ctx.globalAlpha = alpha;
-          ctx.strokeStyle = ef.color;
-          ctx.lineWidth = 2;
-          for (let i = 0; i < 6; i++) {
-            const a = (Math.PI * 2 * i) / 6 + p * 0.8;
+          ctx.strokeStyle = '#fde68a';
+          ctx.lineWidth = 2.2 * alpha;
+          ctx.beginPath();
+          ctx.arc(0, 0, ef.radius * (0.3 + p * 0.9), 0, Math.PI * 2);
+          ctx.stroke();
+          for (let i = 0; i < 8; i++) {
+            const a = (Math.PI * 2 * i) / 8 + p * 0.7;
+            const d = ef.radius * (0.25 + p * 1.1);
+            const px = Math.cos(a) * d, py = Math.sin(a) * d - p * 18;
+            ctx.fillStyle = i % 2 === 0 ? (ef.color || '#fbbf24') : '#ffffff';
             ctx.beginPath();
-            ctx.moveTo(Math.cos(a) * ef.radius * p * 0.4, Math.sin(a) * ef.radius * p * 0.4);
-            ctx.lineTo(Math.cos(a) * ef.radius * (0.4 + p * 0.9), Math.sin(a) * ef.radius * (0.4 + p * 0.9));
-            ctx.stroke();
+            ctx.moveTo(px, py - 5); ctx.lineTo(px + 4, py); ctx.lineTo(px, py + 5); ctx.lineTo(px - 4, py);
+            ctx.closePath();
+            ctx.fill();
           }
         }
 
@@ -1584,15 +1701,43 @@
     }
 
     drawAmbientParticles(ctx, engine, map) {
+      const PA = global.PIXEL_ART;
+      const pack = PA && PA.getMapThemePack ? PA.getMapThemePack(map) : null;
+      const weather = (pack && pack.pal && pack.pal.weather) || 'pollen';
       ctx.save();
       for (const pt of engine.ambientParticles) {
-        if (pt.x < this.camX - 10 || pt.x > this.camX + this.viewW + 10 ||
-            pt.y < this.camY - 10 || pt.y > this.camY + this.viewH + 10) continue;
-        ctx.globalAlpha = pt.alpha * (0.6 + Math.sin(engine.time * 2 + pt.phase) * 0.4);
-        ctx.fillStyle = map.theme.accent;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
-        ctx.fill();
+        if (pt.x < this.camX - 12 || pt.x > this.camX + this.viewW + 12 ||
+            pt.y < this.camY - 12 || pt.y > this.camY + this.viewH + 12) continue;
+        const tw = 0.55 + Math.sin(engine.time * 2.4 + pt.phase) * 0.45;
+        ctx.globalAlpha = pt.alpha * tw;
+        if (weather === 'snow') {
+          ctx.fillStyle = '#e8f4ff';
+          ctx.fillRect(Math.round(pt.x), Math.round(pt.y), Math.max(2, pt.r * 1.5), Math.max(2, pt.r * 1.5));
+        } else if (weather === 'ginkgo' || weather === 'petals') {
+          ctx.save();
+          ctx.translate(pt.x, pt.y);
+          ctx.rotate(engine.time * 1.8 + pt.phase);
+          ctx.fillStyle = weather === 'ginkgo' ? '#f6d265' : '#fda4af';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, pt.r * 1.9, pt.r * 0.9, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else if (weather === 'embers' || weather === 'sparks') {
+          ctx.fillStyle = weather === 'embers' ? '#fb923c' : '#c084fc';
+          ctx.fillRect(pt.x, pt.y, pt.r * 1.2, pt.r * 2.4);
+        } else if (weather === 'tacet') {
+          ctx.fillStyle = '#f43f5e';
+          const s = pt.r * 1.6;
+          ctx.beginPath();
+          ctx.moveTo(pt.x, pt.y - s); ctx.lineTo(pt.x + s * 0.7, pt.y); ctx.lineTo(pt.x, pt.y + s); ctx.lineTo(pt.x - s * 0.7, pt.y);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.fillStyle = map.theme.accent;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, pt.r * 1.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       ctx.restore();
     }

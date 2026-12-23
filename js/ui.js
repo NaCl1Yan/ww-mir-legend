@@ -130,7 +130,7 @@
           const costStr = sk.energyDelta > 0 ? `+${sk.energyDelta}` : (sk.energyDelta < 0 ? `${sk.energyDelta}` : '');
           const costCol = sk.energyDelta > 0 ? '#4ade80' : '#38bdf8';
           const isDragonEmblem = sk.id === 'mast_dragon';
-          const isCarlottaEmblem = sk.id === 'c_ult_fatal' || sk.id === 'c_ult_mirrors';
+          const isCarlottaEmblem = sk.id === 'c_ult_fatal' || sk.id === 'c_ult_curtain';
           const pxSk = this.pxIconHtml('skill', sk.id, sk.color, this.engine.player.classId, 26);
           div.className = 'skill-slot' + ((isDragonEmblem || isCarlottaEmblem) ? ' dragon-slot' : '');
           div.title = `${sk.name} [${idx + 1}] (${sk.category})\n${sk.desc}${brTxt}`;
@@ -149,8 +149,8 @@
       const pot = document.createElement('div');
       pot.className = 'skill-slot';
       pot.id = 'btnPotionSlot';
-      pot.title = '瞬回声痕药剂 [Q]：立即回复 40% 生命';
-      pot.innerHTML = `<span class="sk-key">Q</span><span class="sk-icon">${this.pxIconHtml('ui', 'potion', '#e11d48', '', 26) || '✚'}</span><span class="sk-name">声痕药</span><div class="sk-cd-mask" id="cd_potion"></div>`;
+      pot.title = '瞬回共鸣复苏剂 [Q]：立即回复 40% 生命';
+      pot.innerHTML = `<span class="sk-key">Q</span><span class="sk-icon">${this.pxIconHtml('ui', 'potion', '#e11d48', '', 26) || '✚'}</span><span class="sk-name">复苏剂</span><div class="sk-cd-mask" id="cd_potion"></div>`;
       pot.addEventListener('click', () => this.engine.usePotion(true));
       bar.appendChild(pot);
 
@@ -179,9 +179,9 @@
       const btnCharSel = document.getElementById('btnOpenCharSelect');
       if (btnCharSel) btnCharSel.addEventListener('click', () => { this.closeMobileMenu(); this.openModal('char_select'); });
       document.getElementById('btnOpenWardrobe').addEventListener('click', () => { this.closeMobileMenu(); this.openModal('wardrobe'); });
-      document.getElementById('btnBackCity').addEventListener('click', () => { this.closeMobileMenu(); this.engine.enterMap('biqi_city'); });
+      document.getElementById('btnBackCity').addEventListener('click', () => { this.closeMobileMenu(); this.engine.enterMap('jinzhou_city'); });
       document.getElementById('btnReturnBattle').addEventListener('click', () => {
-        const dst = this.engine.lastCombatMapId || 'biqi_wild';
+        const dst = this.engine.lastCombatMapId || 'central_plains';
         this.engine.enterMap(dst);
       });
 
@@ -275,7 +275,7 @@
           <button class="ww-btn gold" id="shLockBtn" style="justify-content:center;">${item.locked ? '🔓 解锁装备' : '🔒 锁定防回收'}</button>
           ${item.rarity === 6
             ? `<button class="ww-btn danger" id="shExtractBtn" style="grid-column:1/-1;justify-content:center;">♛ 分解暗金并收录威能进法典</button>`
-            : `<button class="ww-btn danger" id="shSalvageBtn" style="justify-content:center;">♻ 回收换金币/矿</button><button class="ww-btn" id="shCloseBtn" style="justify-content:center;">关闭</button>`
+            : `<button class="ww-btn danger" id="shSalvageBtn" style="justify-content:center;">♻ 回收换贝币/调谐器</button><button class="ww-btn" id="shCloseBtn" style="justify-content:center;">关闭</button>`
           }
           ${item.rarity === 6 ? `<button class="ww-btn" id="shCloseBtn" style="grid-column:1/-1;justify-content:center;">关闭</button>` : ''}
         </div>
@@ -643,44 +643,44 @@
     }
 
     // ========================================================
-    // 0. v4.0 检测到旧版存档二选一弹窗
+    // 0. v5.0《鸣潮》世界观全面重构 · 赛季切换弹窗
     // ========================================================
     renderV3MigrateModal(legacyData) {
       const e = this.engine;
       const fromVer = (legacyData && legacyData.version) || 1;
-      this.modalTitleEl.innerHTML = `<span>✦ v4.0 暗黑4 2.0 底层框架 · 存档升级</span>`;
+      this.modalTitleEl.innerHTML = `<span>✦ v5.0《鸣潮》原版大赛季 · 存档升级</span>`;
       const oldLv = legacyData && legacyData.player ? legacyData.player.lv : 1;
-      const oldUniques = Array.isArray(legacyData.bag) ? legacyData.bag.filter(i => i.rarity === 6).length : 0;
 
       this.modalBodyEl.innerHTML = `
         <div style="padding:8px 4px;line-height:1.65;">
-          <div style="font-size:15px;font-weight:700;color:var(--gold-bright);margin-bottom:8px;">检测到本地 v${fromVer} 旧版存档（Lv.${oldLv} · 背包含 ${oldUniques} 件暗金）</div>
+          <div style="font-size:15px;font-weight:700;color:var(--gold-bright);margin-bottom:8px;">检测到本地 v${fromVer} 旧赛季存档（Lv.${oldLv}）</div>
           <div style="font-size:12px;color:#cbd5e1;margin-bottom:14px;">
-            本次 <b>v4.0 D4 2.0+ 底层框架升级</b> 新增与重构了：<br/>
-            • <b>正交技能标签 + 标签转嫁 + 幸运一击</b>：全技能纳入动态标签与幸运一击归一化，暗金威能支持跨标签联动。<br/>
-            • <b>收口乘区 + 强固压制 + 平滑护甲曲线</b>：暴击/易伤/压制采用固定基础乘区，新增强固减伤与 Boss 共振失谐（踉跄条）。<br/>
-            • <b>职业专精·苍龙灵契</b>：Lv.10/25/45 解锁 3 阶「青龙 100% 继承协战 vs 献祭独狼乘区」随时切换！
+            本次 <b>v5.0《鸣潮》世界观与视听全面重做</b> 升级了：<br/>
+            • <b>9 张原版多生态大地图 + 40 种官方高清残象/Boss</b>：今州城、中曲台地、怨鸟泽、虎口山脉、归墟港市、无明湾、乘霄山、拉古那、悲叹墓岛。<br/>
+            • <b>10 套原版合鸣套装 + 贝币/调谐器 + 125 把官方武器池</b>：彻底告别旧版传奇命名。<br/>
+            • <b>100% 原版珂莱塔技能与 AI</b>：移除虚构站桩领域与折射镜环，实装【入冬叹调·晶簇引爆】与【致辞·红绒终幕曲】及多层实机级技能特效！
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(230px, 1fr));gap:12px;">
-            <div style="padding:14px;background:rgba(217,184,114,0.08);border:1.5px solid var(--border-gold);clip-path:var(--cut-sm);">
-              <div style="font-size:14px;font-weight:700;color:var(--gold-bright);margin-bottom:6px;">↺ 安全升级至 v4.0（推荐）</div>
-              <div style="font-size:11px;color:#cbd5e1;margin-bottom:12px;">${fromVer >= 3 ? `无损保留你的 Lv.${oldLv} 等级、技能配招、威能法典、装备与部位强化，直接启用 v4.0 底层框架与苍龙灵契！` : `保留你的 Lv.${oldLv} 等级、金币、黑铁矿与部位强化，按等级补发技能点并清理旧版溢出暗金。`}（旧档自动备份）</div>
-              <button class="ww-btn gold" id="btnChooseMigrateV3" style="width:100%;justify-content:center;">安全迁移至 v4.0</button>
+            <div style="padding:14px;background:rgba(94,234,212,0.10);border:1.5px solid var(--teal);clip-path:var(--cut-sm);">
+              <div style="font-size:14px;font-weight:700;color:var(--teal);margin-bottom:6px;">✦ 开启全新 v5.0《鸣潮》赛季（推荐）</div>
+              <div style="font-size:11px;color:#cbd5e1;margin-bottom:12px;">纯净开启新赛季选角建号，从今州中曲台地完整体验全新生态、残象图鉴与原版声骸爆装节奏！（旧档自动备份在浏览器）</div>
+              <button class="ww-btn active" id="btnChooseFreshV3" style="width:100%;justify-content:center;">开启全新 v5.0 赛季</button>
             </div>
-            <div style="padding:14px;background:rgba(94,234,212,0.08);border:1.5px solid var(--teal);clip-path:var(--cut-sm);">
-              <div style="font-size:14px;font-weight:700;color:var(--teal);margin-bottom:6px;">✦ 开启全新 v4.0 赛季档</div>
-              <div style="font-size:11px;color:#cbd5e1;margin-bottom:12px;">从 Lv.1 完整体验 v4.0 平滑护甲曲线、苍龙灵契与 Boss 共振失谐破防成长节奏！（旧档自动保留备份）</div>
-              <button class="ww-btn active" id="btnChooseFreshV3" style="width:100%;justify-content:center;">开启全新 v4.0 赛季</button>
+            <div style="padding:14px;background:rgba(217,184,114,0.08);border:1.5px solid var(--border-gold);clip-path:var(--cut-sm);">
+              <div style="font-size:14px;font-weight:700;color:var(--gold-bright);margin-bottom:6px;">↺ 保留等级迁移至 v5.0</div>
+              <div style="font-size:11px;color:#cbd5e1;margin-bottom:12px;">保留 Lv.${oldLv} 等级、技能点与部位调谐强化，将旧版传奇名装备自动重铸为同阶《鸣潮》装备并折算为贝币与调谐器！</div>
+              <button class="ww-btn gold" id="btnChooseMigrateV3" style="width:100%;justify-content:center;">保留等级并重铸迁移</button>
             </div>
           </div>
         </div>
       `;
 
       document.getElementById('btnChooseFreshV3').addEventListener('click', () => {
-        e.startFreshV3FromLegacy();
+        e.startFreshV3FromLegacy(e.player ? e.player.classId : 'rover_thunder');
         this.buildSkillBar();
         this.updateHUD();
         this.closeModal();
+        this.openModal('char_select', { firstTime: false });
       });
       document.getElementById('btnChooseMigrateV3').addEventListener('click', () => {
         e.migrateLegacySave(legacyData);
@@ -924,7 +924,7 @@
               ${s.unlocked.length > 0 ? s.unlocked.map(u => `<div style="color:#4ade80;">✓ [${u.pieces}件] ${u.desc}</div>`).join('') : `<div style="color:#64748b;">再穿戴 ${2 - s.count} 件激活 2 件套</div>`}
             </div>
           `).join('')
-        : `<div style="font-size:11px;color:#64748b;padding:4px 0;">穿戴同名传奇套装（沃玛/祖玛/赤月/雷霆/战神/屠龙）激活羁绊！</div>`;
+        : `<div style="font-size:11px;color:#64748b;padding:4px 0;">穿戴同名声骸合鸣套装（轻云出月/凌冽决断之心/浮星祛暗/凝夜白霜/彻空冥雷/沉日劫明等）激活羁绊！</div>`;
 
       const sortedBag = e.bag.slice().sort((a, b) => b.rarity - a.rarity || b.score - a.score);
       const bagHtml = sortedBag.length === 0
@@ -1146,7 +1146,7 @@
               ${targetObj && selAsp ? `
                 <div style="font-size:11px;color:#cbd5e1;margin-bottom:8px;padding:7px;background:rgba(230,179,90,0.1);border-left:3px solid #e6b35a;">
                   将为 <b style="color:#fde68a">${targetObj.item.name}</b> 刻印：<b style="color:#5eead4">${selAsp.name} [${selVal}${selAsp.unit}]</b><br/>
-                  消耗：<b style="color:#facc15">${costGold.toLocaleString()} 金币</b> + <b style="color:#5eead4">${costOre} 黑铁矿</b>
+                  消耗：<b style="color:#facc15">${costGold.toLocaleString()} 贝币</b> + <b style="color:#5eead4">${costOre} 调谐器</b>
                 </div>
                 <button class="ww-btn gold" id="btnDoImprint" style="width:100%;justify-content:center;">♛ 立即刻印暗金威能</button>
               ` : `<div style="font-size:11px;color:#94a3b8;">分解闲置暗金收录威能后，即可在此无限次刻印到你的毕业暗金上！</div>`}
@@ -1358,7 +1358,7 @@
             <div style="font-size:18px;font-weight:700;color:var(--gold-bright);">${slot.icon} ${slot.name}部位 <span style="color:var(--teal)">+${st.lv} → +${nextCfg.lv}</span></div>
             <div style="font-size:12px;color:var(--text-sub);margin-top:3px;">当前穿戴：${eqItem ? `<b style="color:${D.RARITIES[eqItem.rarity].color}">${eqItem.name}</b>` : '未穿戴'}</div>
           </div>
-          <div style="text-align:right;font-size:12px;"><div>金币：<b style="color:#facc15">${e.player.gold.toLocaleString()}</b></div><div>黑铁矿：<b style="color:#5eead4">${e.player.ore.toLocaleString()}</b></div></div>
+          <div style="text-align:right;font-size:12px;"><div>贝币：<b style="color:#facc15">${e.player.gold.toLocaleString()}</b></div><div>调谐器：<b style="color:#5eead4">${e.player.ore.toLocaleString()}</b></div></div>
         </div>
         <div class="stat-grid" style="margin:6px 0;">
           <div class="stat-row"><span class="stat-k">装备属性倍率</span><span class="stat-v">+${Math.round(curCfg.bonusPct * 100)}% → <b style="color:#4ade80">+${Math.round(nextCfg.bonusPct * 100)}%</b></span></div>
@@ -1374,7 +1374,7 @@
           <div class="blessing-bar"><div class="blessing-fill" style="width:${st.blessing}%"></div></div>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;background:rgba(16,22,34,0.8);border:1px solid var(--border-subtle);">
-          <div style="font-size:13px;">消耗：<span style="color:${e.player.gold >= nextCfg.gold ? '#facc15' : '#f87171'};font-weight:700;">◈ ${nextCfg.gold.toLocaleString()}</span> &nbsp; <span style="color:${e.player.ore >= nextCfg.ore ? '#5eead4' : '#f87171'};font-weight:700;">◆ ${nextCfg.ore} 矿</span></div>
+          <div style="font-size:13px;">消耗：<span style="color:${e.player.gold >= nextCfg.gold ? '#facc15' : '#f87171'};font-weight:700;">◈ ${nextCfg.gold.toLocaleString()}</span> &nbsp; <span style="color:${e.player.ore >= nextCfg.ore ? '#5eead4' : '#f87171'};font-weight:700;">◆ ${nextCfg.ore} 调谐</span></div>
           <div style="display:flex;gap:8px;"><button class="ww-btn gold" id="btnDoEnhance">✦ 强化</button><button class="ww-btn active" id="btnDoEnhanceUntilUp">⚡ 强化至升级</button></div>
         </div>
       ` : `<div style="text-align:center;padding:28px 0;font-size:20px;font-weight:800;color:#fbbf24;">✦ ${slot.name}部位已达至尊满级 +15 ✦</div>`;
@@ -1441,7 +1441,7 @@
         <div class="setting-row"><div><label>自动磁吸拾取掉落物与光柱</label><div class="setting-desc">优先捡取精英紫/橙/红装与 Boss 暗金巨柱</div></div><input type="checkbox" id="optAutoPickup" ${a.autoPickup ? 'checked' : ''} /></div>
         <div class="setting-row"><div><label>自动躲避精英词缀（熔火/冰冻/雷暴）与 Boss 红圈</label><div class="setting-desc">检测危险预警圈时自动走位或瞬步躲开</div></div><input type="checkbox" id="optDodgeBoss" ${a.dodgeBossSkill ? 'checked' : ''} /></div>
         <div class="setting-row"><div><label>拾取到更高评分装备时自动穿戴</label><div class="setting-desc">建议手动挑暗金威能与套装词条</div></div><input type="checkbox" id="optAutoEquip" ${a.autoEquipBetter ? 'checked' : ''} /></div>
-        <div class="setting-row"><div><label>拾取自动回收阈值（暗金永不自动回收）</label><div class="setting-desc">低阶废装自动折算金币与黑铁矿</div></div>
+        <div class="setting-row"><div><label>拾取自动回收阈值（暗金永不自动回收）</label><div class="setting-desc">低阶废装自动折算贝币与调谐器</div></div>
           <select id="optSalvageBelow">
             <option value="-1" ${a.autoSalvageBelow === -1 ? 'selected' : ''}>关闭自动回收</option>
             <option value="0"  ${a.autoSalvageBelow === 0 ? 'selected' : ''}>自动回收 普通(白)</option>
@@ -1496,8 +1496,8 @@
           <div class="stat-row"><span class="stat-k">清扫气氛组</span><span class="stat-v">${report.totalKills.toLocaleString()} 只</span></div>
           <div class="stat-row"><span class="stat-k">猎杀词缀精英</span><span class="stat-v" style="color:#fbbf24">${report.bossKills} 只</span></div>
           <div class="stat-row"><span class="stat-k">获得经验</span><span class="stat-v highlight">+${report.expGain.toLocaleString()}${report.lvUp > 0 ? ` (+${report.lvUp}级!)` : ''}</span></div>
-          <div class="stat-row"><span class="stat-k">获得金币</span><span class="stat-v gold">+${report.goldGain.toLocaleString()}</span></div>
-          <div class="stat-row"><span class="stat-k">获得黑铁矿</span><span class="stat-v highlight">+${report.oreGain.toLocaleString()}</span></div>
+          <div class="stat-row"><span class="stat-k">获得贝币</span><span class="stat-v gold">+${report.goldGain.toLocaleString()}</span></div>
+          <div class="stat-row"><span class="stat-k">获得调谐器</span><span class="stat-v highlight">+${report.oreGain.toLocaleString()}</span></div>
           <div class="stat-row"><span class="stat-k">满包自动折算</span><span class="stat-v">${report.autoSalvagedCount} 件</span></div>
         </div>
         <div style="margin-bottom:14px;"><div style="font-size:12px;color:var(--gold);margin-bottom:6px;">离线战利品（暗金仅由在线击杀红名 Boss 掉落）：</div><div>${dropsHtml || '<span style="color:#64748b">无新增</span>'}</div></div>

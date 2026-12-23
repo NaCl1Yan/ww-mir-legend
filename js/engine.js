@@ -9,8 +9,8 @@
   const SFX = global.SoundEngine;
   const SAVE_KEY = 'ww_mir_legend_save_v1';
   const SLOTS_STORE_KEY = 'ww_mir_legend_slots_v1';
-  const BACKUP_KEY = 'ww_mir_legend_save_v3_backup';
-  const CURRENT_SAVE_VERSION = 4;
+  const BACKUP_KEY = 'ww_mir_legend_save_v4_backup';
+  const CURRENT_SAVE_VERSION = 5;
   const MAX_CHAR_SLOTS = 4;
 
   let uidCounter = 1;
@@ -110,6 +110,8 @@
         markedTimer: 0,
         markedCritCount: 0,
         bulletChainBuffTimer: 0,
+        winterDiscountTimer: 0,
+        winterWardTimer: 0,
         disobedienceStacks: 0,
         disobedienceTimer: 0,
         expectantStacks: 0,
@@ -233,8 +235,8 @@
       this.bag = [];
       this.bagCap = 80;
 
-      this.currentMapId = 'biqi_wild';
-      this.lastCombatMapId = 'biqi_wild';
+      this.currentMapId = 'central_plains';
+      this.lastCombatMapId = 'central_plains';
       this.unlockedMapIdx = 1;
 
       this.bossTimers = {};
@@ -274,9 +276,9 @@
       this.recalcStats(true);
       this.enterMap(this.currentMapId, true);
       if (cls.id === 'carlotta') {
-        this.addLog('✦ 莫塔里二小姐【珂莱塔】入场！双枪装填【可塑晶质】→ 倾泻转【灵萃】→ 激活【终幕】轰出【新浪潮时代·致死以终】！', '#38bdf8');
+        this.addLog('✦ 莫塔里二小姐【珂莱塔】抵达今州！装填【可塑晶质】→ 倾泻转【灵萃】→【末路见行】刷 CD →【致死以终】！', '#38bdf8');
       } else {
-        this.addLog('欢迎来到《鸣潮·传奇》v4.0 多职业版！已接入技能标签转嫁、幸运一击、强固压制、Boss 共振失谐条与职业专精！', '#e6b35a');
+        this.addLog('✦ 漂泊者已苏醒于【中曲台地】！全套《鸣潮》多生态地图、40 种官方残象与合鸣套装现已上线！', '#e6b35a');
       }
     }
 
@@ -586,13 +588,13 @@
             this.player.skillCds.ult_kaitian = 0;
             this.spawnFloatText(this.player.x, this.player.y - 54, '✦ 太古麻痹·满能刷开天!', '#5eead4', 14, true);
           }
-          // 珂莱塔破韧联动：变彩定格威能刷全非终极 CD / 碎镜万华重置示我璀璨与剧场 CD
+          // 珂莱塔破韧联动：变彩定格威能刷全非终极 CD / 解构万华重置示我璀璨与入冬叹调 CD
           if (this.isCarlotta()) {
             if (this.getAspectVal('c_asp_dispersion_lock') > 0) this.reduceNonUltimateCooldowns(99);
             if (this.keystone === 'c_key_kaleido') {
               this.player.skillCds.c_core_dazzle = 0;
-              this.player.skillCds.c_mast_theater = 0;
-              this.spawnFloatText(this.player.x, this.player.y - 52, '💠 碎镜万华·刷新CD!', '#38bdf8', 13, true);
+              this.player.skillCds.c_mast_dispersion = 0;
+              this.spawnFloatText(this.player.x, this.player.y - 52, '💎 解构万华·刷新CD!', '#38bdf8', 13, true);
             }
           }
         }
@@ -715,7 +717,7 @@
       this.player.ore += val.ore;
       this.bag.splice(idx, 1);
       SFX.playEnhance(true);
-      this.addLog(`已分解暗金【${item.name}】并收录威能，获得 +${val.gold.toLocaleString()} 金币、+${val.ore} 黑铁矿。`, '#e6b35a');
+      this.addLog(`已分解暗金【${item.name}】并收录威能，获得 +${val.gold.toLocaleString()} 贝币、+${val.ore} 调谐器。`, '#e6b35a');
       this.emit('inventoryChanged');
       this.emit('codexChanged');
       return true;
@@ -735,7 +737,7 @@
       const costGold = 2500 * item.tier;
       const costOre = 20 * item.tier;
       if (this.player.gold < costGold || this.player.ore < costOre) {
-        this.addLog(`刻印材料不足！需要 ${costGold.toLocaleString()} 金币与 ${costOre} 黑铁矿。`, '#f87171');
+        this.addLog(`刻印材料不足！需要 ${costGold.toLocaleString()} 贝币与 ${costOre} 调谐器。`, '#f87171');
         return false;
       }
       this.player.gold -= costGold;
@@ -994,6 +996,7 @@
       if (this.isCarlotta()) {
         if (sr.eleganceStacks > 0) moveBonus += sr.eleganceStacks * 0.05;
         if (sr.mobilityGraceTimer > 0 && this.getSkillBranch('c_mob_waltz') === 'B') moveBonus += 0.30;
+        if (this.getSignatureUniqueVal('uniq_crystal_gown') > 0) moveBonus += 0.15;
         const gunWaltz = this.getAspectVal('c_asp_gun_waltz');
         if (gunWaltz > 0 && (sr.gunDanceTimer > 0 || sr.mobilityGraceTimer > 0)) moveBonus += gunWaltz / 100;
         if (sr.gunDanceTimer > 0) moveBonus *= 0.82; // 枪花轮舞稳态走射
@@ -1030,7 +1033,8 @@
     }
 
     isTheaterDiscountActive() {
-      return !!(this.groundZones && this.groundZones.some(z => z.kind === 'mirror_theater' && z.branch === 'B'));
+      const sr = this.player && this.player.secondaryResources;
+      return !!(sr && (sr.winterDiscountTimer || 0) > 0);
     }
 
     gainEnergy(amount) {
@@ -1293,7 +1297,7 @@
         this.player.gold += totalGold;
         this.player.ore += totalOre;
         SFX.playPickup();
-        this.addLog(`一键回收 ${count} 件装备 → +${totalGold.toLocaleString()} 金币，+${totalOre} 黑铁矿`, '#d9b872');
+        this.addLog(`一键回收 ${count} 件装备 → +${totalGold.toLocaleString()} 贝币，+${totalOre} 调谐器`, '#d9b872');
         this.emit('inventoryChanged');
       } else this.addLog('背包中没有符合条件的未锁定装备可回收。', '#94a3b8');
       return { count, totalGold, totalOre };
@@ -1304,7 +1308,7 @@
       if (!st || st.lv >= 15) return { ok: false };
       const nextCfg = D.ENHANCE_TABLE[st.lv + 1];
       if (this.player.gold < nextCfg.gold || this.player.ore < nextCfg.ore) {
-        this.addLog(`材料不足！强化至 +${nextCfg.lv} 需要 ${nextCfg.gold.toLocaleString()} 金币与 ${nextCfg.ore} 黑铁矿。`, '#f87171');
+        this.addLog(`材料不足！调谐强化至 +${nextCfg.lv} 需要 ${nextCfg.gold.toLocaleString()} 贝币与 ${nextCfg.ore} 调谐器。`, '#f87171');
         return { ok: false };
       }
       this.player.gold -= nextCfg.gold;
@@ -1417,7 +1421,7 @@
           isElite: false,
           lv: Math.max(1, map.mobLv + randInt(-2, 1)),
           x, y, homeX: x, homeY: y,
-          radius: tpl.radius, color: tpl.color, shape: tpl.shape,
+          radius: tpl.radius, color: tpl.color, shape: tpl.shape, sprite: tpl.sprite || null,
           maxHp: tpl.hp, hp: tpl.hp, shield: 0, maxShield: 0,
           atk: tpl.atk, def: tpl.def, exp: tpl.exp, gold: tpl.gold, ore: 0,
           speed: tpl.speed, atkCd: rand(0.4, 1.2),
@@ -1452,7 +1456,7 @@
         affixCd: rand(2.5, 4.5),
         lv: map.mobLv + 2,
         x: center.x, y: center.y, homeX: center.x, homeY: center.y,
-        radius: e.radius, color: '#f59e0b', shape: 'golem',
+        radius: e.radius, color: '#f59e0b', shape: 'golem', sprite: e.sprite || null,
         maxHp: e.hp, hp: e.hp, shield: maxShield, maxShield,
         atk: e.atk, def: e.def, exp: e.exp, gold: e.gold, ore: e.ore,
         speed: e.speed, atkCd: 1.0,
@@ -1475,7 +1479,7 @@
         role: 'boss', isBoss: true, isElite: false,
         lv: b.lv || map.mobLv + 4,
         x, y, homeX: x, homeY: y,
-        radius: b.radius, color: b.color, shape: b.shape,
+        radius: b.radius, color: b.color, shape: b.shape, sprite: b.sprite || null,
         maxHp: b.hp, hp: b.hp, shield: 0, maxShield: 0,
         atk: b.atk, def: b.def, exp: b.exp, gold: b.gold, ore: b.ore,
         speed: b.speed, atkCd: 1.0,
@@ -1522,7 +1526,7 @@
 
       const map = D.MAP_BY_ID[this.currentMapId];
       if (map.safe && skillId !== 'mast_dragon' && skillId !== 'def_shout' && skillId !== 'c_mob_waltz') {
-        this.addLog('比奇圣城为安全区，无法施放攻击技能。', '#94a3b8');
+        this.addLog('今州城为安全区，无法施放攻击技能。', '#94a3b8');
         return false;
       }
 
@@ -1860,17 +1864,18 @@
       } else if (skillId === 'mast_field') {
         SFX.playSkill('halfmoon');
         this.gainEnergy(sk.energyDelta);
-        const radius = sk.range * (branch === 'A' ? 1.3 : 1.0);
+        const followBoost = this.getAspectVal('aspect_field_follow') > 0 ? 1.25 : 1.0;
+        const radius = sk.range * (branch === 'A' ? 1.3 : 1.0) * followBoost;
         this.groundZones.push({
           kind: 'field',
           x: p.x, y: p.y, radius,
           timer: 6.0, tick: 0, tickCount: 0,
           mult: sk.mult * skillBoost,
           branch,
-          followPlayer: this.getAspectVal('aspect_field_follow') > 0,
+          followPlayer: true, // 原版衍射【时滞】随身星阵，告别站桩！
           color: '#c084fc',
         });
-        this.spawnFloatText(p.x, p.y - 48, '✦ 万刃剑阵展开!', '#c084fc', 15, true);
+        this.spawnFloatText(p.x, p.y - 48, '✦ 时滞·定格星阵!', '#c084fc', 15, true);
       }
 
       // ---------- 第 5 层：终极技 ----------
@@ -2044,10 +2049,29 @@
         sr.crystalSpentForPrism = (sr.crystalSpentForPrism || 0) + used;
         while (sr.crystalSpentForPrism >= 3) {
           sr.crystalSpentForPrism -= 3;
-          this.spawnPrism(this.player.x + rand(-55, 55), this.player.y + rand(-55, 55));
+          this.fireOpalBurst(2, 1.05);
         }
       }
       return used;
+    }
+
+    fireOpalBurst(count = 2, mult = 1.05) {
+      const p = this.player;
+      const targets = this.mobs
+        .filter(m => m.hp > 0 && dist(p.x, p.y, m.x, m.y) <= 380)
+        .sort((a, b) => dist(p.x, p.y, a.x, a.y) - dist(p.x, p.y, b.x, b.y))
+        .slice(0, count);
+      if (targets.length === 0) return;
+      const overloadVal = this.getAspectVal('c_asp_opal_overload');
+      const sr = p.secondaryResources || {};
+      const ovMult = (overloadVal > 0 && ((sr.crystals || 0) >= 3 || sr.finaleReady)) ? (1 + overloadVal / 100) : 1.0;
+      targets.forEach(m => {
+        this.spawnEffect('prism_beam', p.x, p.y - 10, { tx: m.x, ty: m.y, color: '#38bdf8', width: 5.5 });
+        this.spawnEffect('cryo_shatter', m.x, m.y, { radius: 46, color: '#a5f3fc' });
+        if (this.getClassSpec(2) === 'A') this.applyGlacioChafe(m, 2);
+        else this.applyGlacioChafe(m, 1);
+        this.dealDamageToMob(m, mult * ovMult, 0.35, 0.3, { skillId: 'c_basic_courtesy', isProc: true });
+      });
     }
 
     gainSubstance(amount) {
@@ -2066,10 +2090,10 @@
         this.spawnEffect('blink_nova', this.player.x, this.player.y, { radius: 115, color: '#e11d48' });
         this.spawnFloatText(this.player.x, this.player.y - 56, '♛ 终幕就绪! (-4s全CD)', '#e11d48', 15, true);
 
-        // 第三秘匣 A【镜花协奏】：激活终幕时全部棱镜齐射冰束并获 20% 屏障
-        if (this.getClassSpec(3) === 'A' && !this.isSpecSacrificed()) {
-          this.player.shield = Math.max(this.player.shield || 0, Math.round(this.stats.maxHp * 0.20));
-          (this.prisms || []).forEach(pr => this.firePrismVolley(pr, 1.35));
+        // 第三改装 A【终幕·晶幕齐射】：激活终幕瞬间展开 22% 晶化屏障并向 3 敌免费齐射高能冰晶穿甲弹
+        if (this.getClassSpec(3) === 'A') {
+          this.player.shield = Math.max(this.player.shield || 0, Math.round(this.stats.maxHp * 0.22));
+          this.fireOpalBurst(3, 1.35);
         }
 
         // 传世暗金【镜向箔礼冠】：激活终幕时免费射 1 发 [70~110%] 死兆（ICD 4s，LHC=0）
@@ -2108,6 +2132,8 @@
 
     applyGlacioChafe(mob, stacks = 1) {
       if (!mob || mob.hp <= 0 || stacks <= 0) return;
+      const sr = this.player && this.player.secondaryResources;
+      if (this.isCarlotta() && sr && (sr.winterWardTimer || 0) > 0) stacks *= 2;
       const maxStacks = this.keystone === 'c_key_kaleido' ? 8 : 6;
       mob.chafeTimer = Math.max(mob.chafeTimer || 0, 5.5);
       mob.chafeStacks = Math.min(maxStacks, (mob.chafeStacks || 0) + stacks);
@@ -2131,7 +2157,7 @@
         }
         if (this.keystone === 'c_key_kaleido') {
           this.player.skillCds.c_core_dazzle = 0;
-          this.player.skillCds.c_mast_theater = 0;
+          this.player.skillCds.c_mast_dispersion = 0;
         }
       }
     }
@@ -2367,16 +2393,6 @@
           this.gainEnergy(Math.round(sk.energyDelta * 0.5));
         }
         this.onCarlottaBallisticShot(angle, target, skillId);
-        // 镜箔剧场 A 折射走廊：穿镜分裂弹
-        if (this.groundZones.some(z => z.kind === 'mirror_theater' && z.branch === 'A')) {
-          [-0.18, 0.18].forEach(off => {
-            this.projectiles.push({
-              x: p.x, y: p.y, vx: Math.cos(angle + off) * 760, vy: Math.sin(angle + off) * 760,
-              life: 0.45, radius: 14, mult: sk.mult * 0.65 * rankMult, color: '#a5f3fc',
-              hitIds: new Set(), skillId, isCryo: true,
-            });
-          });
-        }
       } else if (skillId === 'c_basic_courtesy') {
         sr.airborneTimer = Math.max(sr.airborneTimer || 0, 0.25); // 滞空规避地面伤害
         let hitCount = 0;
@@ -2475,7 +2491,8 @@
           }
         });
         if (branch === 'B') {
-          this.groundZones.push({ kind: 'dazzle_mines', x: tx, y: ty, radius: 145, timer: 3.0, tick: 0.25, mult: 0.52 * rankMult, color: '#38bdf8' });
+          // 滞空霜爆：0.5s 后原地二次欧泊碎晶绽放（清爽无丑陋地面圈）
+          this.pendingAftershocks.push({ kind: 'dazzle_echo', timer: 0.5, x: tx, y: ty, radius: 145, mult: 1.15 * rankMult });
         }
         // 璀璨回响威能：满 6 晶质 0.6s 二次核爆
         const echoVal = this.getAspectVal('c_asp_dazzle_echo');
@@ -2550,12 +2567,13 @@
         p.shield = Math.max(p.shield || 0, Math.round(this.stats.maxHp * 0.35));
         sr.mobilityGraceTimer = 4.0;
         this.gainEnergy(sk.energyDelta);
+        this.gainCrystals(1);
         this.onCarlottaMobilityCleanse();
         this.spawnEffect('shield_pulse', p.x, p.y, { radius: 85, color: '#a5f3fc' });
 
         if (branch === 'A') {
           this.mobs.filter(m => dist(p.x, p.y, m.x, m.y) <= 280).slice(0, 4).forEach(m => {
-            this.spawnEffect('prism_beam', p.x, p.y, { tx: m.x, ty: m.y, color: '#a5f3fc' });
+            this.spawnEffect('cryo_shot', p.x, p.y, { tx: m.x, ty: m.y, color: '#a5f3fc', width: 5 });
             this.applyVulnerable(m, 4.0);
             this.dealDamageToMob(m, sk.mult * castMult, 0.5, 0.4, { skillId });
           });
@@ -2563,21 +2581,51 @@
           sr.waltzArtificeCharges = 2;
           this.recalcStats(false);
         }
-      } else if (skillId === 'c_mast_theater') {
+      } else if (skillId === 'c_mast_dispersion') {
+        // 原版变奏【入冬叹调·晶簇引爆】：零站桩！瞬射三枚欧泊晶楔 + 直补 3 晶质与 30 灵萃 + 引爆视野内所有解离/霜渐目标！
         SFX.playSkill('halfmoon');
-        const tx = target ? target.x : p.x + Math.cos(angle) * 165;
-        const ty = target ? target.y : p.y + Math.sin(angle) * 165;
+        const tx = target ? target.x : p.x + Math.cos(angle) * 190;
+        const ty = target ? target.y : p.y + Math.sin(angle) * 190;
         this.gainEnergy(sk.energyDelta);
-        this.gainCrystals(2);
-        this.gainSubstance(25);
-        this.groundZones.push({
-          kind: 'mirror_theater',
-          x: tx, y: ty, radius: 175, pullRadius: 230,
-          timer: 6.0, tick: 0.05, mult: sk.mult * castMult,
-          branch, followPlayer: this.getAspectVal('c_asp_mobile_curtain') > 0,
-          color: '#38bdf8',
+        this.gainCrystals(3);
+        this.gainSubstance(30);
+        if (this.getAspectVal('c_asp_winter_ward') > 0) sr.winterWardTimer = 5.0;
+        if (branch === 'B') {
+          if (p.skillCds.c_mob_violence > 0) p.skillCds.c_mob_violence *= 0.6;
+          sr.winterDiscountTimer = 4.0;
+        }
+        for (let k = -1; k <= 1; k++) {
+          const a = angle + k * 0.22;
+          const bx = p.x + Math.cos(a) * 210, by = p.y + Math.sin(a) * 210;
+          this.spawnEffect('cryo_shot', p.x, p.y - 8, { tx: bx, ty: by, color: k === 0 ? '#e11d48' : '#38bdf8', width: 7 });
+        }
+        this.spawnEffect('dazzle_rain', tx, ty, { radius: 190, color: '#38bdf8' });
+        this.screenShake = Math.max(this.screenShake, 8);
+        this.spawnFloatText(p.x, p.y - 52, '❄ 入冬叹调·晶簇引爆!', '#38bdf8', 15, true);
+        let detonateCnt = 0;
+        this.mobs.slice().forEach(m => {
+          const dT = dist(tx, ty, m.x, m.y) - m.radius;
+          const dP = dist(p.x, p.y, m.x, m.y);
+          const hasMark = (m.dissolutionTimer > 0) || ((m.chafeStacks || 0) > 0);
+          if (dT <= 190) {
+            if (branch === 'A') {
+              this.applyDissolution(m, 5.0);
+              if (!m.isBoss && dT > 26) {
+                const pullAng = Math.atan2(ty - m.y, tx - m.x);
+                m.x = clamp(m.x + Math.cos(pullAng) * 62, 40, map.width - 40);
+                m.y = clamp(m.y + Math.sin(pullAng) * 62, 40, map.height - 40);
+              } else if (m.isBoss) {
+                this.applyDispersion(m, 0.1, 18);
+              }
+            }
+            this.applyGlacioChafe(m, 2);
+            this.dealDamageToMob(m, sk.mult * castMult, 1.0, 0.85, { skillId });
+          } else if (hasMark && dP <= 380 && detonateCnt < 8) {
+            detonateCnt++;
+            this.spawnEffect('cryo_shatter', m.x, m.y, { radius: 72, color: '#e11d48' });
+            this.dealDamageToMob(m, sk.mult * 0.85 * castMult, 0.5, 0.4, { skillId, isProc: true });
+          }
         });
-        this.spawnFloatText(tx, ty - 42, '🎭 镜箔剧场展开!', '#38bdf8', 15, true);
       } else if (skillId === 'c_mast_closing') {
         SFX.playSkill('blink');
         // 强制优先锁定红名 Boss > 词缀精英 > 最近目标
@@ -2628,19 +2676,31 @@
             sr.gunDanceEmpowered = false;
           }
         }
-      } else if (skillId === 'c_ult_mirrors') {
+      } else if (skillId === 'c_ult_curtain') {
+        // 原版延奏【致辞·红绒终幕曲】：跃空脱手 10 发追踪红蓝欧泊穿甲弹 + 终结绯红冰晶核爆（零站桩、不抢菲比镜环！）
         SFX.playSkill('kaitian');
+        sr.airborneTimer = Math.max(sr.airborneTimer || 0, 0.55);
+        p.unstoppableTimer = Math.max(p.unstoppableTimer, 2.0);
         this.screenShake = Math.max(this.screenShake, 10);
-        this.spawnFloatText(p.x, p.y - 56, '💠 美或死 · 万镜崩塌!', '#38bdf8', 18, true);
+        this.spawnFloatText(p.x, p.y - 58, '🌹 致辞·红绒终幕曲!', '#e11d48', 18, true);
+        this.spawnEffect('blink_nova', p.x, p.y, { radius: 150, color: '#e11d48' });
         if (branch === 'A') {
           this.mobs.slice().forEach(m => {
-            if (dist(p.x, p.y, m.x, m.y) <= 340) this.applyDispersion(m, 2.5, 35);
+            if (dist(p.x, p.y, m.x, m.y) <= 360) this.applyDispersion(m, 2.5, 35);
           });
         }
-        this.groundZones.push({
-          kind: 'mirror_ring', x: p.x, y: p.y, radius: 280,
-          timer: 6.0, tick: 0.2, mult: sk.mult * 0.55 * castMult,
-          finalMult: sk.mult * 2.6 * castMult, branch, color: '#38bdf8',
+        // 排程 10 发高速追踪欧泊晶弹（每 0.12s 一发）+ 第 1.35s 终结绯红核爆！
+        for (let k = 0; k < 10; k++) {
+          this.pendingAftershocks.push({
+            kind: 'curtain_salvo', timer: 0.05 + k * 0.11,
+            mult: sk.mult * 0.42 * castMult, branch,
+          });
+        }
+        const tx = target ? target.x : p.x + Math.cos(angle) * 200;
+        const ty = target ? target.y : p.y + Math.sin(angle) * 200;
+        this.pendingAftershocks.push({
+          kind: 'curtain_finale', timer: 1.28, x: tx, y: ty,
+          radius: 310, mult: sk.mult * 2.55 * castMult, branch,
         });
         const echoVal = this.getAspectVal('c_asp_finale_echo');
         if (echoVal > 0) {
@@ -2774,8 +2834,8 @@
         if (pierceArt > 0 && tags.has('artifice') && mob.dissolutionTimer > 0 && isVuln) multX *= (1 + pierceArt / 100);
         const closingExec = this.getAspectVal('c_asp_closing_exec');
         if (closingExec > 0 && tags.has('ultimate') && (mob.hp < mob.maxHp * 0.45 || (mob.staggerBrokenTimer || 0) > 0)) multX *= (1 + closingExec / 100);
-        const prismLaser = this.getAspectVal('c_asp_prism_laser');
-        if (prismLaser > 0 && tags.has('crystal') && this.prisms && this.prisms.length >= 2) multX *= (1 + prismLaser / 100);
+        const opalOverload = this.getAspectVal('c_asp_opal_overload');
+        if (opalOverload > 0 && tags.has('crystal') && ((sr.crystals || 0) >= 3 || sr.finaleReady)) multX *= (1 + opalOverload / 100);
         const lastDance = this.getSignatureUniqueVal('uniq_last_dance');
         if (lastDance > 0 && tags.has('artifice') && (sr.deathDanceBuffTimer || 0) > 0) multX *= (1 + lastDance / 100);
         const crimSignet = this.getSignatureUniqueVal('uniq_crimson_signet');
@@ -3166,7 +3226,7 @@
         this.player.gold += drop.data.amount;
       } else if (drop.type === 'ore') {
         this.player.ore += drop.data.amount;
-        this.spawnFloatText(drop.x, drop.y - 12, `+${drop.data.amount} 黑铁矿`, '#5eead4', 11, false);
+        this.spawnFloatText(drop.x, drop.y - 12, `+${drop.data.amount} 调谐器`, '#5eead4', 11, false);
         SFX.playPickup();
       } else if (drop.type === 'item') {
         const item = drop.data.item;
@@ -3367,6 +3427,8 @@
           sr.bulletChainBuffTimer = Math.max(0, sr.bulletChainBuffTimer - dt);
           if (sr.bulletChainBuffTimer === 0) this.recalcStats(false);
         }
+        if (sr.winterDiscountTimer > 0) sr.winterDiscountTimer = Math.max(0, sr.winterDiscountTimer - dt);
+        if (sr.winterWardTimer > 0) sr.winterWardTimer = Math.max(0, sr.winterWardTimer - dt);
         if (sr.markedTimer > 0) {
           sr.markedTimer = Math.max(0, sr.markedTimer - dt);
           const gmVal = this.getAspectVal('c_asp_glacio_mark');
@@ -3740,7 +3802,7 @@
         }
         // 3. 满灵萃终幕就绪：优先大招或【末路见行】刷全 CD！
         if (sr.finaleReady) {
-          for (const id of ['c_ult_fatal', 'c_ult_mirrors', 'c_core_imminent']) {
+          for (const id of ['c_ult_fatal', 'c_ult_curtain', 'c_core_imminent']) {
             const sk = eq.find(s => s.id === id);
             if (sk && (p.skillCds[id] || 0) <= 0 && d <= sk.range + target.radius) {
               this.castSkill(id, ang);
@@ -3748,12 +3810,13 @@
             }
           }
         }
-        // 4. 掌控/机动/终极技
+        // 4. 掌控/机动/终极技（精准配合原版轴：缺晶质或目标带印记优先放【入冬叹调】！）
         for (const sk of eq) {
           if (sk.cluster === 'basic' || sk.cluster === 'core') continue;
           if ((p.skillCds[sk.id] || 0) > 0) continue;
-          if (sk.id === 'c_mob_waltz' && p.shield > this.stats.maxHp * 0.15 && d > 130) continue;
+          if (sk.id === 'c_mob_waltz' && p.shield > this.stats.maxHp * 0.15 && d > 125) continue;
           if (sk.id === 'c_mob_violence' && (d > sk.range + 20 || !canMove)) continue;
+          if (sk.id === 'c_mast_dispersion' && (sr.crystals || 0) >= this.getMaxCrystals() && !target.dissolutionTimer && !(target.chafeStacks > 0)) continue;
           if (d <= sk.range + target.radius + 25) {
             this.castSkill(sk.id, ang);
             return;
@@ -3919,30 +3982,11 @@
         z.tick -= dt;
         if (z.followPlayer) { z.x = p.x; z.y = p.y; }
         if (z.timer <= 0) {
-          // 美或死·万镜崩塌终结全屏核爆！
-          if (z.kind === 'mirror_ring' && !map.safe) {
-            let chafeConsumed = 0;
-            this.mobs.slice().forEach(m => {
-              if (dist(z.x, z.y, m.x, m.y) - m.radius <= 340 && (m.chafeStacks || 0) > 0) {
-                chafeConsumed += m.chafeStacks;
-                if (z.branch === 'B') m.chafeStacks = 0;
-              }
-            });
-            const collapseBonus = z.branch === 'B' ? (1 + Math.min(1.20, chafeConsumed * 0.12)) : 1.0;
-            this.spawnEffect('mirror_collapse', z.x, z.y, { radius: 340, color: '#a5f3fc' });
-            this.screenShake = Math.max(this.screenShake, 12);
-            this.hitStop = 0.04;
-            this.mobs.slice().forEach(m => {
-              if (dist(z.x, z.y, m.x, m.y) - m.radius <= 340) {
-                this.dealDamageToMob(m, (z.finalMult || 3.2) * collapseBonus, 1.8, 0.9, { skillId: 'c_ult_mirrors', isProc: true });
-              }
-            });
-          }
           this.groundZones.splice(i, 1);
           continue;
         }
         if (!map.safe && z.tick <= 0) {
-          z.tick = z.kind === 'dazzle_mines' ? 0.6 : 0.45;
+          z.tick = (z.kind === 'field' && this.getAspectVal('aspect_field_follow') > 0) ? 0.36 : 0.45;
           if (z.kind === 'vortex') {
             let pulled = 0;
             this.mobs.slice().forEach(m => {
@@ -3954,35 +3998,6 @@
               }
             });
             if (pulled > 0 && z.energyPerMob) this.gainEnergy(Math.min(25, pulled * z.energyPerMob * 0.4));
-          } else if (z.kind === 'mirror_theater') {
-            const chafePerTick = this.getAspectVal('c_asp_mobile_curtain') > 0 ? 2 : 1;
-            this.mobs.slice().forEach(m => {
-              const d = dist(z.x, z.y, m.x, m.y);
-              if (!m.isBoss && d <= (z.pullRadius || 230) && d > 36) {
-                const ang = Math.atan2(z.y - m.y, z.x - m.x);
-                m.x = clamp(m.x + Math.cos(ang) * 44, 40, map.width - 40);
-                m.y = clamp(m.y + Math.sin(ang) * 44, 40, map.height - 40);
-              }
-              if (d - m.radius <= z.radius) {
-                this.applyGlacioChafe(m, chafePerTick);
-                this.dealDamageToMob(m, z.mult, 0.25, 0.2, { skillId: 'c_mast_theater', isProc: true });
-              }
-            });
-          } else if (z.kind === 'dazzle_mines') {
-            this.spawnEffect('cryo_shatter', z.x, z.y, { radius: z.radius * 0.85, color: '#38bdf8' });
-            this.mobs.slice().forEach(m => {
-              if (dist(z.x, z.y, m.x, m.y) - m.radius <= z.radius) {
-                this.applyGlacioChafe(m, 1);
-                this.dealDamageToMob(m, z.mult, 0.2, 0.2, { skillId: 'c_core_dazzle', isProc: true });
-              }
-            });
-          } else if (z.kind === 'mirror_ring') {
-            this.mobs.slice().forEach(m => {
-              if (dist(z.x, z.y, m.x, m.y) - m.radius <= z.radius) {
-                this.applyGlacioChafe(m, 1);
-                this.dealDamageToMob(m, z.mult, 0.25, 0.2, { skillId: 'c_ult_mirrors', isProc: true });
-              }
-            });
           } else {
             let hitAnyField = false;
             this.mobs.slice().forEach(m => {
@@ -3994,7 +4009,7 @@
             });
             if (hitAnyField && z.kind === 'field') {
               z.tickCount = (z.tickCount || 0) + 1;
-              if (z.tickCount % 5 === 0) this.gainFortify(this.stats.maxHp * 0.04); // 剑阵强化节点
+              if (z.tickCount % 5 === 0) this.gainFortify(this.stats.maxHp * 0.04); // 时滞强化节点
             }
           }
         }
@@ -4040,8 +4055,36 @@
                 this.dealDamageToMob(m, a.mult, 0.5, 0.4, { skillId: a.kind === 'finale_echo' ? 'c_ult_fatal' : 'c_core_dazzle', isProc: true });
               }
             });
+          } else if (a.kind === 'curtain_salvo') {
+            const p = this.player;
+            const cands = this.mobs.filter(m => m.hp > 0 && dist(p.x, p.y, m.x, m.y) <= 440);
+            if (cands.length > 0) {
+              const mt = cands[randInt(0, cands.length - 1)];
+              const col = Math.random() < 0.5 ? '#e11d48' : '#38bdf8';
+              this.spawnEffect('cryo_shot', p.x + rand(-24, 24), p.y - 26 + rand(-12, 12), { tx: mt.x, ty: mt.y, color: col, width: 6 });
+              this.spawnEffect('cryo_shatter', mt.x, mt.y, { radius: 52, color: col });
+              this.applyGlacioChafe(mt, 1);
+              this.dealDamageToMob(mt, a.mult, 0.4, 0.3, { skillId: 'c_ult_curtain', isProc: true });
+            }
+          } else if (a.kind === 'curtain_finale') {
+            let chafeConsumed = 0;
+            this.mobs.slice().forEach(m => {
+              if (dist(a.x, a.y, m.x, m.y) - m.radius <= a.radius && (m.chafeStacks || 0) > 0) {
+                chafeConsumed += m.chafeStacks;
+                if (a.branch === 'B') m.chafeStacks = 0;
+              }
+            });
+            const bonus = a.branch === 'B' ? (1 + Math.min(1.20, chafeConsumed * 0.12)) : 1.0;
+            this.spawnEffect('mirror_collapse', a.x, a.y, { radius: a.radius, color: '#e11d48' });
+            this.screenShake = Math.max(this.screenShake, 12);
+            this.hitStop = 0.04;
+            this.mobs.slice().forEach(m => {
+              if (dist(a.x, a.y, m.x, m.y) - m.radius <= a.radius) {
+                this.dealDamageToMob(m, a.mult * bonus, 1.8, 0.9, { skillId: 'c_ult_curtain', isProc: true });
+              }
+            });
           } else {
-            this.fireKaitianBeam(a.angle, a.mult, '开天余震', false);
+            this.fireKaitianBeam(a.angle, a.mult, '回响余震', false);
           }
         }
       }
@@ -4181,13 +4224,13 @@
         if (calmDr > 0 && p.secondaryResources && (p.secondaryResources.mobilityGraceTimer || 0) > 0) {
           dmgFactor *= (1 - clamp(calmDr / 100, 0, 0.45));
         }
-        const curtainDr = this.getAspectVal('c_asp_mobile_curtain');
-        if (curtainDr > 0 && this.groundZones.some(z => z.kind === 'mirror_theater' && z.followPlayer)) {
-          dmgFactor *= (1 - clamp(curtainDr / 100, 0, 0.45));
+        const winterWardDr = this.getAspectVal('c_asp_winter_ward');
+        if (winterWardDr > 0 && p.secondaryResources && (p.secondaryResources.winterWardTimer || 0) > 0) {
+          dmgFactor *= (1 - clamp(winterWardDr / 100, 0, 0.40));
         }
         const gownVal = this.getSignatureUniqueVal('uniq_crystal_gown');
-        if (gownVal > 0 && this.prisms && this.prisms.length > 0) {
-          dmgFactor *= Math.pow(1 - clamp(gownVal / 100, 0, 0.12), this.prisms.length);
+        if (gownVal > 0) {
+          dmgFactor *= (1 - clamp(gownVal / 100, 0, 0.30));
         }
       }
       if (this.hasSpecialEffect('protect') && p.energy >= 8) {
@@ -4210,26 +4253,31 @@
       this.spawnFloatText(p.x + rand(-14, 14), p.y - 34, `-${dmg}`, '#f87171', 14, false);
 
       if (p.hp <= 0) {
-        // 传世暗金【莫塔里晶心裙】：碎裂 1 座棱镜抵挡致命一击（ICD 35s）
-        if (this.isCarlotta() && this.getSignatureUniqueVal('uniq_crystal_gown') > 0 && this.prisms && this.prisms.length > 0 && this.isIcdReady('crystal_gown_save')) {
+        // 传世暗金【莫塔里晶心裙】：欧泊护心碎裂抵挡致命伤（ICD 35s）
+        if (this.isCarlotta() && this.getSignatureUniqueVal('uniq_crystal_gown') > 0 && this.isIcdReady('crystal_gown_save')) {
           this.setIcd('crystal_gown_save', 35);
-          this.prisms.pop();
           p.hp = Math.round(this.stats.maxHp * 0.35);
           p.invulnTimer = 1.6;
-          this.spawnEffect('cryo_shatter', p.x, p.y, { radius: 155, color: '#a5f3fc' });
-          this.spawnFloatText(p.x, p.y - 54, '💎 晶心裙碎镜抵死!', '#a5f3fc', 17, true);
+          this.spawnEffect('cryo_shatter', p.x, p.y, { radius: 165, color: '#a5f3fc' });
+          this.mobs.slice().forEach(m => {
+            if (!m.isBoss && dist(p.x, p.y, m.x, m.y) <= 165) {
+              const away = Math.atan2(m.y - p.y, m.x - p.x);
+              m.x += Math.cos(away) * 65; m.y += Math.sin(away) * 65;
+            }
+          });
+          this.spawnFloatText(p.x, p.y - 54, '💎 晶心裙欧泊抵死!', '#a5f3fc', 17, true);
           return;
         }
         if (this.hasSpecialEffect('revive') && p.reviveCd <= 0) {
           p.hp = this.stats.maxHp; p.reviveCd = 50; p.invulnTimer = 2.0;
           this.spawnEffect('level_up', p.x, p.y, { color: '#fbbf24', radius: 160 });
-          this.spawnFloatText(p.x, p.y - 54, '✦ 复活戒效 · 浴火重生!', '#fbbf24', 18, true);
+          this.spawnFloatText(p.x, p.y - 54, '✦ 复苏回响 · 满血重生!', '#fbbf24', 18, true);
           return;
         }
         p.hp = this.stats.maxHp; p.freezeTimer = 0; p.rootTimer = 0;
-        this.addLog(`你在与【${sourceName}】激战中力竭，已安全回比奇城复活（不掉装）！`, '#f87171');
-        this.pushAnnouncement('安全复活', '升级、点技能树或强化装备后再挑战高阶地图！', '#d9b872');
-        this.enterMap('biqi_city', true);
+        this.addLog(`你在与【${sourceName}】激战中力竭，已安全传回【今州城】中枢信标（不掉装）！`, '#f87171');
+        this.pushAnnouncement('信标安全复苏', '升级、点技能树或调谐强化装备后再挑战高阶残象！', '#d9b872');
+        this.enterMap('jinzhou_city', true);
       }
     }
 
@@ -4342,7 +4390,7 @@
           lv: pl.lv || 1,
           kills: pl.kills || 0,
           bossKills: pl.bossKills || 0,
-          mapName: map ? map.name : '比奇野外',
+          mapName: map ? map.name : '中曲台地',
           savedAt: d.savedAt || s.updatedAt || Date.now(),
           active: s.slotId === this.activeSlotId,
         };
@@ -4441,14 +4489,15 @@
 
     startFreshV3FromLegacy(classId = 'rover_thunder') {
       try {
-        const old = localStorage.getItem(SAVE_KEY);
+        const old = localStorage.getItem(SLOTS_STORE_KEY) || localStorage.getItem(SAVE_KEY);
         if (old) localStorage.setItem(BACKUP_KEY, old);
+        localStorage.removeItem(SLOTS_STORE_KEY);
       } catch (e) {}
       this.activeSlotId = nextId('slot');
       this.resetState(classId);
       this.saveGame(true);
       this.emit('classChanged');
-      this.addLog('✦ 已开启全新 v4.0 多职业赛季档（旧版存档已备份在浏览器中）！', '#5eead4');
+      this.addLog('✦ 已开启全新 v5.0《鸣潮》原版赛季档（旧版存档已自动备份在浏览器中）！', '#5eead4');
     }
 
     migrateLegacySave(data) {
@@ -4460,70 +4509,59 @@
       this.resetState(cid, data.player.name || null);
       this.player.lv = clamp(data.player.lv || 1, 1, 120);
       this.player.exp = data.player.exp || 0;
-      this.player.gold = data.player.gold || 500;
-      this.player.ore = data.player.ore || 20;
+      this.player.gold = (data.player.gold || 500) + 1200;
+      this.player.ore = (data.player.ore || 20) + 25;
       this.player.kills = data.player.kills || 0;
       this.player.eliteKills = data.player.eliteKills || 0;
       this.player.bossKills = data.player.bossKills || 0;
       this.player.bossPity = data.player.bossPity || 0;
 
-      // 保留部位强化等级、已解锁外观，重算旧装备以适配 v4 新平衡与新威能池
+      // 保留部位强化，将旧版传奇名装备全部重铸为同阶《鸣潮》官方命名与合鸣套装装备！
+      const eqTier = clamp(Math.ceil(this.player.lv / 12), 1, 8);
       D.SLOTS.forEach(s => {
         if (data.slotEnhance && data.slotEnhance[s.key]) this.slotEnhance[s.key] = data.slotEnhance[s.key];
-        const eq = data.equipped && data.equipped[s.key];
-        if (eq) {
-          if (eq.rarity === 6 && !eq.uniqueEffect && (!eq.aspect || !D.ASPECT_MAP[eq.aspect.id])) {
-            const classAsps = this.getClassAspects();
-            const tpl = classAsps[randInt(0, classAsps.length - 1)] || D.ASPECTS[0];
-            eq.aspect = { id: tpl.id, val: randInt(tpl.min, tpl.max), imprinted: false };
-          }
-          eq.score = this.calcItemScore(eq);
-          this.equipped[s.key] = eq;
+        const oldEq = data.equipped && data.equipped[s.key];
+        if (oldEq) {
+          const fresh = this.generateItem(clamp(oldEq.tier || eqTier, 1, 8), clamp(oldEq.rarity || 2, 0, 5), s.key);
+          this.equipped[s.key] = fresh;
         }
       });
 
+      // 重映射旧技能 ID（如 c_mast_theater -> c_mast_dispersion, c_ult_mirrors -> c_ult_curtain）
+      const skillRemap = { c_mast_theater: 'c_mast_dispersion', c_ult_mirrors: 'c_ult_curtain' };
       if (fromVer >= 3) {
         D.ACTIVE_SKILLS.forEach(s => {
           this.skillRanks[s.id] = (data.skillRanks && data.skillRanks[s.id]) || 0;
           this.skillBranches[s.id] = (data.skillBranches && data.skillBranches[s.id]) || null;
         });
+        Object.keys(skillRemap).forEach(oldId => {
+          const newId = skillRemap[oldId];
+          if (data.skillRanks && data.skillRanks[oldId] > 0) {
+            this.skillRanks[newId] = data.skillRanks[oldId];
+            this.skillBranches[newId] = (data.skillBranches && data.skillBranches[oldId]) || null;
+          }
+        });
         const defBasic = this.getDefaultBasicSkillId();
         if (this.getSpentSkillPoints() === 0) this.skillRanks[defBasic] = 1;
         this.keystone = (data.keystone && D.KEYSTONE_MAP[data.keystone]) ? data.keystone : null;
-        if (Array.isArray(data.hotbar) && data.hotbar.length === 5) this.hotbar = data.hotbar.slice();
-        if (data.codex && typeof data.codex === 'object') this.codex = Object.assign({}, data.codex);
+        if (Array.isArray(data.hotbar) && data.hotbar.length === 5) {
+          this.hotbar = data.hotbar.map(id => {
+            const nid = skillRemap[id] || id;
+            return (nid && D.ACTIVE_SKILL_MAP[nid]) ? nid : null;
+          });
+        }
+        if (data.codex && typeof data.codex === 'object') {
+          Object.keys(data.codex).forEach(k => { if (D.ASPECT_MAP[k]) this.codex[k] = data.codex[k]; });
+        }
         if (data.transmog) this.transmog = Object.assign({ weapon: 'auto', armor: 'auto', helmet: 'auto', cape: 'auto', hair: 'default', hideTransmog: false }, data.transmog);
-        this.unlockedAppearances = {
-          weapon: D.APPEARANCES.weapon.map(x => x.id),
-          armor:  D.APPEARANCES.armor.map(x => x.id),
-          helmet: D.APPEARANCES.helmet.map(x => x.id),
-          cape:   D.APPEARANCES.cape.map(x => x.id),
-          hair:   D.APPEARANCES.hair.map(x => x.id),
-        };
       }
 
+      // 将旧背包装备折算为贝币与调谐器，杜绝旧传奇名污染新赛季背包
       const oldBag = Array.isArray(data.bag) ? data.bag : [];
-      let keptUniques = 0, bonusGold = 0, bonusOre = 0;
-      const maxKeepUniques = fromVer >= 3 ? 20 : 4;
-      oldBag.sort((a, b) => (b.tier || 1) - (a.tier || 1)).forEach(it => {
-        if (it.rarity === 6) {
-          if (keptUniques < maxKeepUniques && this.bag.length < this.bagCap) {
-            keptUniques++;
-            if (!it.uniqueEffect && (!it.aspect || !D.ASPECT_MAP[it.aspect.id])) {
-              const classAsps = this.getClassAspects();
-              const tpl = classAsps[randInt(0, classAsps.length - 1)] || D.ASPECTS[0];
-              it.aspect = { id: tpl.id, val: randInt(tpl.min, tpl.max), imprinted: false };
-            }
-            it.score = this.calcItemScore(it);
-            this.bag.push(it);
-          } else {
-            const v = this.salvageValue(it);
-            bonusGold += v.gold; bonusOre += v.ore;
-          }
-        } else if (this.bag.length < this.bagCap) {
-          it.score = this.calcItemScore(it);
-          this.bag.push(it);
-        }
+      let bonusGold = 0, bonusOre = 0;
+      oldBag.forEach(it => {
+        const v = this.salvageValue(it);
+        bonusGold += v.gold; bonusOre += v.ore;
       });
       this.player.gold += bonusGold;
       this.player.ore += bonusOre;
@@ -4531,14 +4569,9 @@
       this.unlockedMapIdx = clamp(data.unlockedMapIdx || 1, 1, D.MAPS.length - 1);
       if (!this.activeSlotId) this.activeSlotId = nextId('slot');
       this.recalcStats(true);
-      this.enterMap(fromVer >= 3 && data.currentMapId && D.MAP_BY_ID[data.currentMapId] ? data.currentMapId : 'biqi_wild', true);
+      this.enterMap('central_plains', true);
       this.saveGame(true);
-      this.addLog(
-        fromVer >= 3
-          ? `✦ 旧存档已无损迁入多角色 1 号槽位！现可随时在右上角【👥 角色/建号】体验全新职业「珂莱塔」！`
-          : `✦ 旧档已迁移至 v4.0 多职业 1 号槽位！技能点已重置（可用 ${this.getAvailableSkillPoints()} 点），多余旧暗金已折算 +${bonusGold.toLocaleString()} 金币。`,
-        '#5eead4'
-      );
+      this.addLog(`✦ 已将旧档升级至 v5.0《鸣潮》新赛季！旧装备已重铸/折算 +${bonusGold.toLocaleString()} 贝币、+${bonusOre} 调谐器！`, '#5eead4');
       this.emit('classChanged');
       this.emit('inventoryChanged');
       this.emit('skillTreeChanged');
@@ -4614,7 +4647,7 @@
           hair:   D.APPEARANCES.hair.map(x => x.id),
         };
         this.unlockedMapIdx = clamp(data.unlockedMapIdx || 1, 1, D.MAPS.length - 1);
-        this.lastCombatMapId = (data.lastCombatMapId && D.MAP_BY_ID[data.lastCombatMapId]) ? data.lastCombatMapId : 'biqi_wild';
+        this.lastCombatMapId = (data.lastCombatMapId && D.MAP_BY_ID[data.lastCombatMapId]) ? data.lastCombatMapId : 'central_plains';
         this.currentMapId = (data.currentMapId && D.MAP_BY_ID[data.currentMapId]) ? data.currentMapId : this.lastCombatMapId;
         if (data.bossTimers) Object.assign(this.bossTimers, data.bossTimers);
         if (data.auto) Object.assign(this.auto, data.auto);

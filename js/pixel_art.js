@@ -1205,14 +1205,15 @@
           buf.line(14, 10, 20, 6, '#e11d48', 2);
           buf.px(12, 12, '#e11d48');
           break;
-        case 'c_mast_theater': // 镜影剧场：金框欧泊魔镜 + 裂纹
-          buf.rect(5, 3, 14, 18, '#c89b4b');
-          buf.rect(7, 5, 10, 14, '#1e3a5f');
-          buf.gradRect(7, 5, 10, 14, '#38bdf8', '#1e293b');
-          buf.line(8, 7, 15, 16, '#ffffff', 1);
-          buf.line(15, 8, 9, 15, '#e11d48', 1);
+        case 'c_mast_dispersion': // 入冬叹调·晶簇引爆：绯红欧泊晶簇三重爆裂
+          buf.poly([[12, 2], [15, 9], [12, 14], [9, 9]], '#e11d48');
+          buf.poly([[4, 9], [9, 12], [6, 18], [2, 13]], '#38bdf8');
+          buf.poly([[20, 9], [22, 13], [18, 18], [15, 12]], '#38bdf8');
+          buf.poly([[12, 13], [16, 17], [12, 22], [8, 17]], '#fda4af');
+          buf.px(12, 8, '#ffffff');
+          buf.px(12, 16, '#ffffff');
           break;
-        case 'c_mast_closing': // 致辞·霜晶狙镜：鲜红狙击十字准星锁晶
+        case 'c_mast_closing': // 莫塔里狙印·破绽：鲜红狙击十字准星锁晶
           buf.ell(12, 12, 7, 7, [0, 0, 0, 0]);
           for (let i = 0; i < 20; i++) {
             const a = (Math.PI * 2 * i) / 20;
@@ -1223,7 +1224,7 @@
           buf.poly([[12, 8], [15, 12], [12, 16], [9, 12]], '#7dd3fc');
           buf.px(12, 12, '#ffffff');
           break;
-        case 'c_ult_fatal': // 枪花轮舞·致死以终：银白红宝石长狙 + 玫瑰绽放
+        case 'c_ult_fatal': // 新浪潮时代·致死以终：银白红宝石长狙 + 玫瑰绽放
           buf.line(3, 18, 20, 6, '#e2e8f0', 3);
           buf.line(4, 17, 20, 6, '#ffffff', 1);
           buf.rect(9, 10, 4, 3, '#e11d48');
@@ -1231,12 +1232,13 @@
           buf.poly([[18, 4], [22, 5], [20, 9]], '#38bdf8');
           buf.ell(6, 17, 3, 3, '#e11d48', '#fda4af', '#881337');
           break;
-        case 'c_ult_mirrors': // 终幕碎镜·冰晶万华：红蓝钻晶万华星阵
-          buf.poly([[12, 2], [16, 12], [12, 22], [8, 12]], '#38bdf8');
-          buf.poly([[2, 12], [12, 8], [22, 12], [12, 16]], '#e11d48');
-          buf.poly([[12, 6], [15, 12], [12, 18], [9, 12]], '#ffffff');
-          buf.px(5, 5, '#bae6fd'); buf.px(19, 5, '#bae6fd');
-          buf.px(5, 19, '#fda4af'); buf.px(19, 19, '#fda4af');
+        case 'c_ult_curtain': // 致辞·红绒终幕曲：绯红玫瑰晶弹齐射星幕
+          buf.line(3, 19, 14, 7, '#e11d48', 2);
+          buf.line(7, 20, 18, 6, '#38bdf8', 2);
+          buf.line(11, 21, 21, 10, '#fda4af', 2);
+          buf.poly([[16, 3], [20, 7], [16, 11], [12, 7]], '#e11d48');
+          buf.poly([[16, 5], [18, 7], [16, 9], [14, 7]], '#ffffff');
+          buf.px(6, 7, '#bae6fd'); buf.px(20, 16, '#fde047');
           break;
 
         // ---- 苍雷漂泊者 12 主动技 ----
@@ -1339,28 +1341,160 @@
   }
 
   // ============================================================
-  // 5. 48×48 高密像素地图砖石、建筑、雪松、灯柱与 Boss 符文石柱
-  //    标杆精做：比奇圣城(city) + 比奇野外(forest)；其余6图换色复用
+  // 5. 48×48 全 9 图专属《鸣潮》多生态 HD-2D 像素场景引擎
+  //    （今州城 / 中曲台地 / 怨鸟泽 / 虎口山脉 / 归墟港市 / 无明湾 / 乘霄山 / 拉古那 / 悲叹墓岛）
   // ============================================================
   const mapPackCache = new Map();
 
   const TILE_PALETTES = {
-    city:    { base: '#273549', mortar: '#172130', hi: '#384c66', snow: '#cfe0f2', snowSh: '#89a3bf', glow: '#ff9d3b', rune: '#5eead4', foliage: '#2d4b59', benchmark: true },
-    forest:  { base: '#243245', mortar: '#151f2d', hi: '#344760', snow: '#c8dcef', snowSh: '#7c98b6', glow: '#ff9833', rune: '#38bdf8', foliage: '#264352', benchmark: true },
-    cave:    { base: '#252836', mortar: '#151721', hi: '#363b4e', snow: '#94a3b8', snowSh: '#5b667a', glow: '#60a5fa', rune: '#93c5fd', foliage: '#33394a', benchmark: false },
-    mine:    { base: '#1e2c3e', mortar: '#111a26', hi: '#2d415c', snow: '#7dd3fc', snowSh: '#3b6c8e', glow: '#38bdf8', rune: '#38bdf8', foliage: '#1e3a4c', benchmark: false },
-    swamp:   { base: '#282038', mortar: '#171223', hi: '#3a2f52', snow: '#c084fc', snowSh: '#6b438f', glow: '#a855f7', rune: '#c084fc', foliage: '#322248', benchmark: false },
-    temple:  { base: '#342920', mortar: '#1f1812', hi: '#4b3b2c', snow: '#e5c687', snowSh: '#8f7342', glow: '#fbbf24', rune: '#facc15', foliage: '#4a3824', benchmark: false },
-    crimson: { base: '#331b24', mortar: '#1d0e14', hi: '#4c2635', snow: '#fb7185', snowSh: '#8c3148', glow: '#f43f5e', rune: '#fb7185', foliage: '#471a29', benchmark: false },
-    thunder: { base: '#192d38', mortar: '#0e1b23', hi: '#274556', snow: '#5eead4', snowSh: '#226f73', glow: '#2dd4bf', rune: '#5eead4', foliage: '#183f4a', benchmark: false },
+    jinzhou:   { style: 'courtyard', base: '#2c394b', mortar: '#192230', hi: '#41546d', accent: '#e5be67', detail: '#d4a246', detailSh: '#7c5d26', glow: '#ffad42', rune: '#5eead4', foliage: '#c78a26', foliageHi: '#f6d265', roof: '#1d3645', roofTrim: '#5eead4', wall: '#3b2d29', weather: 'ginkgo' },
+    plains:    { style: 'meadow',    base: '#213630', mortar: '#142420', hi: '#2f4d43', accent: '#4ade80', detail: '#648f74', detailSh: '#1a2f28', glow: '#ffb347', rune: '#5eead4', foliage: '#235143', foliageHi: '#4da07b', roof: '#243a40', roofTrim: '#c8a86b', wall: '#3c312b', weather: 'pollen' },
+    mire:      { style: 'swamp',     base: '#1e2c32', mortar: '#101a1e', hi: '#2c4149', accent: '#34d399', detail: '#22c55e', detailSh: '#124034', glow: '#34d399', rune: '#6ee7b7', foliage: '#1c3b38', foliageHi: '#34d399', roof: '#1d2d30', roofTrim: '#34d399', wall: '#263136', weather: 'spores' },
+    mine:      { style: 'crystal',   base: '#1f2b3d', mortar: '#111826', hi: '#30435e', accent: '#38bdf8', detail: '#7dd3fc', detailSh: '#1d4d73', glow: '#38bdf8', rune: '#7dd3fc', foliage: '#1f415c', foliageHi: '#7dd3fc', roof: '#1b2b42', roofTrim: '#38bdf8', wall: '#2c3545', weather: 'frost' },
+    guixu:     { style: 'asphalt',   base: '#2a2224', mortar: '#161113', hi: '#3f3235', accent: '#fb923c', detail: '#f97316', detailSh: '#7c2d12', glow: '#fb923c', rune: '#fbbf24', foliage: '#452420', foliageHi: '#fb923c', roof: '#2a1d1f', roofTrim: '#f97316', wall: '#382a29', weather: 'embers' },
+    thunder:   { style: 'basalt',    base: '#212036', mortar: '#121121', hi: '#333152', accent: '#a855f7', detail: '#c084fc', detailSh: '#4c1d95', glow: '#c084fc', rune: '#a855f7', foliage: '#2d234d', foliageHi: '#c084fc', roof: '#1d1a33', roofTrim: '#c084fc', wall: '#29263d', weather: 'sparks' },
+    firmament: { style: 'snowbrick', base: '#253447', mortar: '#15202e', hi: '#374c66', accent: '#7dd3fc', detail: '#d8e7f6', detailSh: '#86a2bf', glow: '#ff9d3b', rune: '#5eead4', foliage: '#264554', foliageHi: '#e2effa', roof: '#1f3045', roofTrim: '#e2effa', wall: '#3a2b27', weather: 'snow' },
+    ragunna:   { style: 'marble',    base: '#2b3348', mortar: '#1a2030', hi: '#414d6b', accent: '#e11d48', detail: '#e2e8f0', detailSh: '#64748b', glow: '#fda4af', rune: '#38bdf8', foliage: '#6e1c36', foliageHi: '#fb7185', roof: '#4a1b2e', roofTrim: '#e5be67', wall: '#3b3c4f', weather: 'petals' },
+    abyss:     { style: 'obsidian',  base: '#221723', mortar: '#120b14', hi: '#362338', accent: '#f43f5e', detail: '#e11d48', detailSh: '#6b122b', glow: '#f43f5e', rune: '#fbbf24', foliage: '#451426', foliageHi: '#f43f5e', roof: '#26111c', roofTrim: '#e6b35a', wall: '#2b1b26', weather: 'tacet' },
   };
 
-  function makeStoneTile(pal, variant) {
+  function makeBiomeTile(pal, variant, isRoad = false) {
     const W = 48, H = 48;
     const buf = new PixelBuf(W, H);
-    buf.rect(0, 0, W, H, pal.mortar);
 
-    // 4 行交错青灰石砖（落霞村标志性立体砖缝 + 高光上沿）
+    if (isRoad) {
+      // 精致中央石板大道（带边沿金/玉纹路）
+      buf.rect(0, 0, W, H, pal.mortar);
+      const rHi = shiftCol(pal.hi, 14, 0);
+      const rMid = shiftCol(pal.base, 10, 0);
+      for (let row = 0; row < 3; row++) {
+        const y = row * 16;
+        const off = (row % 2) * 12;
+        for (let col = -1; col < 3; col++) {
+          const bx = col * 24 + off;
+          buf.rect(bx + 1, y + 1, 22, 14, rMid);
+          buf.rect(bx + 1, y + 1, 22, 2, rHi);
+          buf.rect(bx + 1, y + 13, 22, 2, pal.base);
+          if ((col + row) % 2 === 0) buf.px(bx + 11, y + 7, pal.accent);
+        }
+      }
+      return buf.toCanvas();
+    }
+
+    if (pal.style === 'meadow') {
+      // 中曲台地：苍翠分层草地 + 镶嵌古石块 + 细草簇与野花
+      buf.rect(0, 0, W, H, pal.base);
+      for (let y = 0; y < H; y += 6) {
+        for (let x = 0; x < W; x += 6) {
+          const n = hash2(x, y, variant * 17 + 3);
+          if (n > 0.68) buf.rect(x, y, 6, 6, pal.hi);
+          else if (n < 0.22) buf.rect(x, y, 6, 6, pal.mortar);
+        }
+      }
+      for (let i = 0; i < 12; i++) {
+        const gx = Math.floor(hash2(i, variant, 31) * 42) + 3;
+        const gy = Math.floor(hash2(i, variant, 57) * 42) + 3;
+        buf.line(gx, gy, gx - 1, gy - 3, pal.detail, 1);
+        buf.line(gx + 1, gy, gx + 2, gy - 2, pal.accent, 1);
+      }
+      if (variant === 1 || variant === 3) {
+        // 风化古石板残片
+        buf.rect(10, 16, 18, 10, pal.mortar);
+        buf.rect(11, 17, 16, 8, '#3f5250');
+        buf.rect(11, 17, 16, 1, '#68827e');
+      }
+      if (variant === 2) {
+        buf.px(16, 14, '#fde047'); buf.px(32, 30, '#bae6fd'); buf.px(24, 38, '#fda4af');
+      }
+      return buf.toCanvas();
+    }
+
+    if (pal.style === 'swamp') {
+      // 怨鸟泽：暗青苔石 + 幽绿浅滩水洼与微光孢子苔
+      buf.rect(0, 0, W, H, pal.mortar);
+      for (let row = 0; row < 4; row++) {
+        const y = row * 12;
+        const off = (row % 2) * 12;
+        for (let col = -1; col < 3; col++) {
+          const bx = col * 24 + off;
+          const n = hash2(col + row * 5, variant, 23);
+          buf.rect(bx + 1, y + 1, 22, 10, n > 0.55 ? pal.hi : pal.base);
+          buf.rect(bx + 1, y + 1, 22, 1, shiftCol(pal.hi, 10, 2));
+        }
+      }
+      if (variant === 1 || variant === 3) {
+        const sx = variant === 1 ? 18 : 30;
+        const sy = variant === 1 ? 22 : 30;
+        buf.ell(sx, sy, 12, 6, pal.detailSh);
+        buf.ell(sx, sy, 9, 4, '#1b5e4b');
+        buf.line(sx - 4, sy - 1, sx + 3, sy - 1, pal.accent, 1);
+      }
+      if (variant === 2) {
+        buf.ell(14, 34, 4, 2, pal.detail);
+        buf.px(14, 33, '#a7f3d0');
+        buf.ell(34, 14, 3, 2, pal.detail);
+      }
+      return buf.toCanvas();
+    }
+
+    if (pal.style === 'marble') {
+      // 拉古那：黎那汐塔大理石菱格花砖 + 鎏金镶边
+      buf.rect(0, 0, W, H, pal.mortar);
+      for (let ty = 0; ty < 2; ty++) {
+        for (let tx = 0; tx < 2; tx++) {
+          const ox = tx * 24, oy = ty * 24;
+          const light = (tx + ty) % 2 === 0;
+          buf.rect(ox + 1, oy + 1, 22, 22, light ? pal.hi : pal.base);
+          buf.rect(ox + 1, oy + 1, 22, 1, light ? shiftCol(pal.hi, 22, 0) : pal.hi);
+          buf.rect(ox + 2, oy + 2, 20, 20, light ? pal.hi : pal.base);
+          // 菱形金饰
+          buf.poly([[ox + 12, oy + 7], [ox + 17, oy + 12], [ox + 12, oy + 17], [ox + 7, oy + 12]], light ? '#343f5c' : '#232a3e');
+          buf.px(ox + 12, oy + 12, '#c8a86b');
+        }
+      }
+      if (variant === 1 || variant === 3) {
+        // 飘落的莫塔里红玫瑰花瓣与欧泊微晶
+        buf.px(10, 14, '#e11d48'); buf.px(11, 14, '#fda4af');
+        buf.px(34, 32, '#38bdf8'); buf.px(35, 31, '#e0f2fe');
+      }
+      return buf.toCanvas();
+    }
+
+    if (pal.style === 'asphalt' || pal.style === 'basalt' || pal.style === 'obsidian') {
+      // 归墟港市 / 无明湾 / 悲叹墓岛：重型板岩/公路方砖 + 发光裂痕与能量脉纹
+      buf.rect(0, 0, W, H, pal.mortar);
+      const step = pal.style === 'obsidian' ? 24 : 16;
+      for (let y = 0; y < H; y += step) {
+        const off = ((y / step) % 2) * (step / 2);
+        for (let x = -step; x < W + step; x += step) {
+          const n = hash2(x, y, variant * 11 + 7);
+          const col = n > 0.62 ? pal.hi : (n < 0.25 ? shiftCol(pal.base, -8, 4) : pal.base);
+          buf.rect(x + off + 1, y + 1, step - 2, step - 2, col);
+          buf.rect(x + off + 1, y + 1, step - 2, 1, shiftCol(pal.hi, 12, 0));
+        }
+      }
+      if (variant === 1 || variant === 3) {
+        // 发光熔火/雷蚀/无音裂痕
+        buf.line(8, 12, 20, 22, pal.detailSh, 3);
+        buf.line(20, 22, 36, 18, pal.detailSh, 3);
+        buf.line(8, 12, 20, 22, pal.detail, 1);
+        buf.line(20, 22, 36, 18, pal.accent, 1);
+        buf.px(20, 22, '#ffffff');
+      }
+      if (variant === 2 && pal.style === 'asphalt') {
+        // 斑驳公路标线
+        buf.rect(20, 6, 4, 14, '#6b5b3e');
+        buf.rect(20, 28, 4, 14, '#6b5b3e');
+      }
+      if (variant === 2 && pal.style === 'obsidian') {
+        buf.poly([[24, 16], [30, 24], [24, 32], [18, 24]], pal.detailSh);
+        buf.px(24, 24, '#fbbf24');
+      }
+      return buf.toCanvas();
+    }
+
+    // courtyard (今州城) / snowbrick (乘霄山) / crystal (虎口山脉)：高密交错青灰砖 + 生态细节
+    buf.rect(0, 0, W, H, pal.mortar);
     const rowH = 12;
     for (let row = 0; row < 4; row++) {
       const y = row * rowH;
@@ -1369,172 +1503,225 @@
         const bx = col * 24 + offset;
         const n = hash2(col + row * 7, variant, 13);
         const cBody = n > 0.65 ? pal.hi : (n < 0.25 ? shiftCol(pal.base, -10, 4) : pal.base);
-        const cTop = shiftCol(pal.hi, 12, 2);
+        const cTop = shiftCol(pal.hi, 14, 2);
         const cBot = shiftCol(pal.base, -18, 6);
         buf.rect(bx + 1, y + 1, 22, rowH - 2, cBody);
         buf.rect(bx + 1, y + 1, 22, 1, cTop);
         buf.rect(bx + 1, y + rowH - 2, 22, 1, cBot);
-        // 细微石纹噪点
         if (n > 0.45) {
           buf.px(bx + 6, y + 5, pal.mortar);
           buf.px(bx + 15, y + 7, cTop);
         }
       }
     }
-
-    // 变体细节：初雪堆积 / 碎石 / 冰苔（让大面积地面自然不机械）
-    if (variant === 1 || variant === 3) {
-      const sx = variant === 1 ? 14 : 32;
-      const sy = variant === 1 ? 18 : 34;
-      buf.ell(sx, sy + 1, 11, 4.5, pal.snowSh);
-      buf.ell(sx, sy, 9.5, 3.2, pal.snow);
-      buf.px(sx - 3, sy - 1, '#ffffff');
-      buf.px(sx + 2, sy - 1, '#ffffff');
-    }
-    if (variant === 2) {
-      // 小砾石与裂纹
+    if (pal.style === 'snowbrick' && (variant === 1 || variant === 3)) {
+      const sx = variant === 1 ? 14 : 32, sy = variant === 1 ? 18 : 34;
+      buf.ell(sx, sy + 1, 12, 4.8, pal.detailSh);
+      buf.ell(sx, sy, 10, 3.4, pal.detail);
+      buf.px(sx - 3, sy - 1, '#ffffff'); buf.px(sx + 2, sy - 1, '#ffffff');
+    } else if (pal.style === 'courtyard' && (variant === 1 || variant === 3)) {
+      // 今州金银杏落叶与青玉地砖徽纹
+      buf.px(12, 16, '#f6d265'); buf.px(13, 17, '#c78a26');
+      buf.px(32, 34, '#f6d265'); buf.px(31, 35, '#e5be67');
+      if (variant === 3) {
+        buf.rect(20, 20, 8, 8, '#233042');
+        buf.px(24, 24, '#5eead4');
+      }
+    } else if (pal.style === 'crystal' && (variant === 1 || variant === 3)) {
+      // 虎口矿脉发光辉萤晶屑
+      buf.poly([[14, 16], [19, 20], [14, 24], [9, 20]], pal.detailSh);
+      buf.poly([[14, 18], [17, 20], [14, 22], [11, 20]], pal.detail);
+      buf.px(14, 19, '#ffffff');
+    } else if (variant === 2) {
       buf.ell(12, 34, 4, 2.5, pal.hi);
-      buf.ell(18, 36, 3, 2, pal.snowSh);
       buf.line(28, 10, 34, 15, pal.mortar, 1);
       buf.line(34, 15, 39, 14, pal.mortar, 1);
     }
+    return buf.toCanvas();
+  }
 
+  function makeBeaconSprite(pal) {
+    // 44×84 鸣潮标志性【中枢信标】：悬浮四芒星能量塔 + 环形石基 + 发光能量核心
+    const buf = new PixelBuf(44, 84);
+    const cx = 22;
+    buf.ell(cx, 74, 18, 6, pal.mortar);
+    buf.ell(cx, 72, 15, 5, pal.hi, pal.detail, pal.base);
+    buf.rect(cx - 8, 60, 16, 12, '#243447');
+    buf.rect(cx - 6, 61, 12, 10, '#3a506b');
+    // 两侧弧翼支架
+    buf.poly([[cx - 12, 62], [cx - 15, 34], [cx - 9, 26], [cx - 7, 58]], '#465e7d');
+    buf.poly([[cx + 12, 62], [cx + 15, 34], [cx + 9, 26], [cx + 7, 58]], '#465e7d');
+    buf.line(cx - 13, 36, cx - 9, 56, '#c8a86b', 1);
+    buf.line(cx + 13, 36, cx + 9, 56, '#c8a86b', 1);
+    // 悬浮能量核心菱晶
+    buf.poly([[cx, 8], [cx + 9, 28], [cx, 48], [cx - 9, 28]], pal.rune);
+    buf.poly([[cx, 13], [cx + 6, 28], [cx, 43], [cx - 6, 28]], '#e0f2fe');
+    buf.poly([[cx, 19], [cx + 3, 28], [cx, 37], [cx - 3, 28]], '#ffffff');
+    // 顶部星芒环
+    buf.line(cx - 12, 18, cx + 12, 18, '#fde68a', 1);
+    buf.outline(OUTLINE);
+    return buf.toCanvas();
+  }
+
+  function makeCrystalClusterSprite(pal) {
+    // 44×52 生态晶簇 / 熔火晶石 / 荧光巨菇 / 玫瑰晶丛
+    const buf = new PixelBuf(44, 52);
+    const cx = 22;
+    buf.ell(cx, 44, 15, 5, pal.mortar);
+    buf.ell(cx, 42, 13, 4, pal.base);
+    // 三支错落立体晶柱
+    const spires = [
+      { dx: -10, h: 24, w: 6, col: pal.detailSh, hi: pal.detail },
+      { dx: 9,   h: 22, w: 6, col: pal.detailSh, hi: pal.accent },
+      { dx: 0,   h: 34, w: 8, col: pal.accent,   hi: '#ffffff' },
+    ];
+    for (const s of spires) {
+      const bx = cx + s.dx;
+      buf.poly([[bx - s.w, 42], [bx - s.w * 0.6, 42 - s.h * 0.72], [bx, 42 - s.h], [bx + s.w * 0.6, 42 - s.h * 0.72], [bx + s.w, 42]], s.col);
+      buf.poly([[bx - s.w * 0.5, 40], [bx, 42 - s.h + 2], [bx + s.w * 0.15, 40]], s.hi);
+    }
+    buf.outline(OUTLINE);
     return buf.toCanvas();
   }
 
   function makeHouseSprite(pal) {
-    // 144×96 落霞风格古风瓦房（雪盖青瓦檐 + 木柱 + 暖橙发光格子窗）
+    // 144×96 生态定制建筑（今州琉璃瓦阁 / 乘霄初雪古屋 / 拉古那彩窗歌剧亭 / 归墟残垣）
     const W = 144, H = 96;
     const buf = new PixelBuf(W, H);
-    // 墙体与地基
-    buf.rect(10, 46, 124, 44, '#241c1d');
-    buf.rect(12, 48, 120, 40, '#362724');
-    // 木柱与横梁
-    for (const x of [14, 46, 94, 126]) {
-      buf.rect(x, 46, 5, 42, '#4a3329');
-      buf.rect(x + 1, 46, 1, 42, '#694a3b');
-    }
-    buf.rect(10, 86, 124, 5, '#3b4a60');
-    buf.rect(10, 86, 124, 2, pal.snow);
+    const isSnow = pal.style === 'snowbrick';
+    const isRagunna = pal.style === 'marble';
+    const winTop = isRagunna ? '#fda4af' : (pal.style === 'mire' ? '#6ee7b7' : '#ffd266');
+    const winBot = isRagunna ? '#38bdf8' : (pal.style === 'mire' ? '#059669' : '#ff8c24');
 
-    // 暖橙发光纸窗（两扇大格窗 + 中央木门）
+    buf.rect(10, 46, 124, 44, '#1b181d');
+    buf.rect(12, 48, 120, 40, pal.wall);
+    for (const x of [14, 46, 94, 126]) {
+      buf.rect(x, 46, 5, 42, isRagunna ? '#cbd5e1' : '#4a3329');
+      buf.rect(x + 1, 46, 1, 42, isRagunna ? '#ffffff' : '#694a3b');
+    }
+    buf.rect(10, 86, 124, 5, pal.hi);
+    buf.rect(10, 86, 124, 2, isSnow ? pal.detail : pal.roofTrim);
+
     for (const wx of [22, 102]) {
       buf.rect(wx - 1, 56, 20, 18, '#1b1414');
-      buf.gradRect(wx, 57, 18, 16, '#ffd266', '#ff8c24');
-      // 窗格木棂
-      buf.line(wx + 6, 57, wx + 6, 72, '#5c341d', 1);
-      buf.line(wx + 12, 57, wx + 12, 72, '#5c341d', 1);
-      buf.line(wx, 62, wx + 17, 62, '#5c341d', 1);
-      buf.line(wx, 68, wx + 17, 68, '#5c341d', 1);
+      buf.gradRect(wx, 57, 18, 16, winTop, winBot);
+      buf.line(wx + 6, 57, wx + 6, 72, '#3b241d', 1);
+      buf.line(wx + 12, 57, wx + 12, 72, '#3b241d', 1);
+      buf.line(wx, 62, wx + 17, 62, '#3b241d', 1);
+      buf.line(wx, 68, wx + 17, 68, '#3b241d', 1);
     }
-    // 中央木门与门槛
-    buf.rect(58, 54, 28, 32, '#2d1e1b');
-    buf.rect(60, 56, 11, 29, '#463029');
-    buf.rect(73, 56, 11, 29, '#463029');
-    buf.px(69, 70, '#e2be68');
-    buf.px(75, 70, '#e2be68');
+    buf.rect(58, 54, 28, 32, '#23191b');
+    buf.rect(60, 56, 11, 29, '#3d2c28');
+    buf.rect(73, 56, 11, 29, '#3d2c28');
+    buf.px(69, 70, '#e5be67'); buf.px(75, 70, '#e5be67');
 
-    // 层叠瓦片屋顶 + 厚实初雪檐
-    buf.poly([[4, 48], [16, 14], [128, 14], [140, 48]], '#1e2b3d');
+    // 飞檐屋顶
+    buf.poly([[2, 48], [16, 14], [128, 14], [142, 48]], pal.roof);
     for (let y = 18; y < 46; y += 6) {
-      buf.line(14 - (y - 18) * 0.3, y, 130 + (y - 18) * 0.3, y, '#141d2b', 1);
+      buf.line(14 - (y - 18) * 0.3, y, 130 + (y - 18) * 0.3, y, pal.mortar, 1);
       for (let x = 18; x < 126; x += 8) {
-        buf.rect(x, y + 1, 6, 4, '#2c3e57');
-        buf.px(x + 1, y + 1, '#435b7a');
+        buf.rect(x, y + 1, 6, 4, shiftCol(pal.roof, 18, 2));
+        buf.px(x + 1, y + 1, shiftCol(pal.roof, 34, 0));
       }
     }
-    // 屋脊与檐下积雪
-    buf.rect(14, 12, 116, 5, pal.snow);
-    buf.rect(14, 12, 116, 2, '#ffffff');
-    for (let x = 6; x < 138; x += 10) {
-      const h = 4 + Math.floor(hash2(x, 1, 7) * 5);
-      buf.rect(x, 44, 8, h, pal.snow);
-      buf.rect(x, 44, 8, 2, '#ffffff');
-      buf.rect(x, 44 + h, 8, 2, pal.snowSh);
+    buf.rect(14, 12, 116, 4, pal.roofTrim);
+    buf.rect(14, 12, 116, 1, '#ffffff');
+    if (isSnow) {
+      for (let x = 6; x < 138; x += 10) {
+        const h = 4 + Math.floor(hash2(x, 1, 7) * 5);
+        buf.rect(x, 44, 8, h, pal.detail);
+        buf.rect(x, 44, 8, 2, '#ffffff');
+      }
+    } else {
+      buf.rect(4, 46, 136, 3, pal.roofTrim);
     }
     buf.outline(OUTLINE);
     return buf.toCanvas();
   }
 
   function makePineSprite(pal) {
-    // 48×64 落霞村标志性积雪冷杉松树
+    // 48×64 生态树木（今州金银杏 / 乘霄雪松 / 中曲青松 / 拉古那绯红蔷薇树 / 怨鸟泽荧光古木）
     const W = 48, H = 64;
     const buf = new PixelBuf(W, H);
     const cx = 24;
-    // 树干与脚底雪堆
-    buf.rect(cx - 3, 46, 6, 13, '#4a3329');
-    buf.rect(cx - 2, 46, 2, 13, '#694a3b');
-    buf.ell(cx, 58, 11, 3.5, pal.snowSh);
-    buf.ell(cx, 57, 9, 2.5, pal.snow);
+    buf.rect(cx - 3, 45, 6, 14, '#4a3329');
+    buf.rect(cx - 2, 45, 2, 14, '#694a3b');
+    buf.ell(cx, 58, 11, 3.5, pal.mortar);
+    buf.ell(cx, 57, 9, 2.5, pal.style === 'snowbrick' ? pal.detail : pal.hi);
 
-    // 4 层松冠（深青针叶 + 蓝灰雪影 + 纯白雪帽）
-    const tiers = [
-      { y: 48, w: 19, h: 15 },
-      { y: 37, w: 16, h: 14 },
-      { y: 26, w: 13, h: 13 },
-      { y: 16, w: 9,  h: 12 },
-    ];
-    for (const tr of tiers) {
-      buf.poly([[cx - tr.w, tr.y], [cx, tr.y - tr.h], [cx + tr.w, tr.y]], pal.foliage);
-      buf.poly([[cx - tr.w + 2, tr.y - 2], [cx, tr.y - tr.h], [cx + tr.w - 2, tr.y - 2]], pal.snowSh);
-      buf.poly([[cx - tr.w + 4, tr.y - 4], [cx, tr.y - tr.h], [cx + tr.w - 4, tr.y - 4]], pal.snow);
-      buf.line(cx - tr.w + 6, tr.y - 6, cx, tr.y - tr.h + 1, '#ffffff', 1);
+    if (pal.style === 'courtyard' || pal.style === 'marble' || pal.style === 'swamp') {
+      // 丰茂圆冠银杏/蔷薇/荧光古树
+      buf.ell(cx, 30, 17, 15, pal.foliage);
+      buf.ell(cx - 7, 25, 11, 10, pal.foliage);
+      buf.ell(cx + 8, 26, 10, 9, pal.foliage);
+      buf.ell(cx - 4, 21, 11, 8, pal.foliageHi);
+      buf.ell(cx + 6, 22, 8, 7, pal.foliageHi);
+      buf.px(cx - 6, 18, '#ffffff'); buf.px(cx + 5, 19, '#ffffff');
+    } else {
+      // 4 层针叶松冠（带雪帽或晶光）
+      const tiers = [
+        { y: 48, w: 19, h: 15 }, { y: 37, w: 16, h: 14 },
+        { y: 26, w: 13, h: 13 }, { y: 16, w: 9,  h: 12 },
+      ];
+      for (const tr of tiers) {
+        buf.poly([[cx - tr.w, tr.y], [cx, tr.y - tr.h], [cx + tr.w, tr.y]], pal.foliage);
+        buf.poly([[cx - tr.w + 3, tr.y - 3], [cx, tr.y - tr.h], [cx + tr.w - 3, tr.y - 3]], pal.foliageHi);
+        buf.line(cx - tr.w + 6, tr.y - 6, cx, tr.y - tr.h + 1, '#ffffff', 1);
+      }
     }
     buf.outline(OUTLINE);
     return buf.toCanvas();
   }
 
   function makeLanternPostSprite(pal) {
-    // 32×52 暖橙挂灯木柱
+    // 32×52 生态灯柱（今州红金宫灯 / 乘霄暖灯 / 拉古那彩灯 / 归墟路灯 / 怨鸟泽灵灯）
     const buf = new PixelBuf(32, 52);
-    buf.ell(12, 47, 7, 2.8, pal.snowSh);
-    buf.ell(12, 46, 5.5, 2, pal.snow);
-    buf.rect(10, 14, 4, 32, '#4a3329');
-    buf.rect(11, 14, 1, 32, '#6d4c3d');
+    buf.ell(12, 47, 7, 2.8, pal.mortar);
+    buf.ell(12, 46, 5.5, 2, pal.hi);
+    buf.rect(10, 14, 4, 32, pal.style === 'marble' ? '#cbd5e1' : '#4a3329');
+    buf.rect(11, 14, 1, 32, pal.style === 'marble' ? '#ffffff' : '#6d4c3d');
     buf.rect(8, 13, 17, 3, '#5c3f31');
-    buf.rect(9, 12, 15, 2, pal.snow);
-    // 悬灯绳与发光灯笼
+    buf.rect(9, 12, 15, 2, pal.roofTrim);
     buf.line(21, 16, 21, 20, '#94a3b8', 1);
     buf.rect(18, 20, 7, 2, '#3b2419');
     buf.rect(17, 22, 9, 10, pal.glow);
-    buf.rect(19, 23, 5, 8, '#ffe082');
+    buf.rect(19, 23, 5, 8, '#fff3c4');
     buf.rect(20, 25, 3, 4, '#ffffff');
     buf.rect(18, 32, 7, 2, '#3b2419');
-    buf.line(21, 34, 21, 37, '#e11d48', 1);
+    buf.line(21, 34, 21, 37, pal.accent, 1);
     buf.outline(OUTLINE);
     return buf.toCanvas();
   }
 
   function makeFenceSprite(pal) {
     const buf = new PixelBuf(52, 28);
-    buf.rect(3, 11, 46, 4, '#5a3d30');
-    buf.rect(3, 18, 46, 3, '#462e24');
+    const isStone = pal.style === 'marble' || pal.style === 'courtyard' || pal.style === 'obsidian';
+    const cMain = isStone ? '#64748b' : '#5a3d30';
+    const cHi = isStone ? '#cbd5e1' : '#87604c';
+    buf.rect(3, 11, 46, 4, cMain);
+    buf.rect(3, 18, 46, 3, pal.mortar);
     for (const x of [6, 23, 40]) {
-      buf.rect(x, 7, 6, 17, '#6b4938');
-      buf.rect(x + 1, 7, 2, 16, '#87604c');
-      buf.rect(x, 6, 6, 3, pal.snow);
-      buf.rect(x + 1, 6, 4, 1, '#ffffff');
+      buf.rect(x, 7, 6, 17, cMain);
+      buf.rect(x + 1, 7, 2, 16, cHi);
+      buf.rect(x, 6, 6, 3, pal.style === 'snowbrick' ? pal.detail : pal.roofTrim);
     }
     buf.outline(OUTLINE);
     return buf.toCanvas();
   }
 
   function makeRunePillarSprite(pal) {
-    // 36×76 落霞村图6同款：高耸符文石柱 + 发光冰蓝/主题箭头符文
+    // 36×76 鸣潮声痕符文方碑（Boss 战区守护柱）
     const buf = new PixelBuf(36, 76);
-    // 底座雪堆与石阶
-    buf.ell(18, 70, 14, 4, pal.snowSh);
-    buf.rect(6, 62, 24, 8, '#384960');
-    buf.rect(7, 62, 22, 2, pal.snow);
-    // 柱身立体石柱
-    buf.rect(10, 12, 16, 50, '#2c3d54');
-    buf.rect(11, 12, 5, 50, '#465e7d');
-    buf.rect(22, 12, 4, 50, '#1c2838');
-    // 顶部柱帽与积雪
-    buf.rect(7, 8, 22, 5, '#465e7d');
-    buf.rect(8, 6, 20, 3, pal.snow);
+    buf.ell(18, 70, 14, 4, pal.mortar);
+    buf.rect(6, 62, 24, 8, pal.hi);
+    buf.rect(7, 62, 22, 2, pal.roofTrim);
+    buf.rect(10, 12, 16, 50, pal.base);
+    buf.rect(11, 12, 5, 50, pal.hi);
+    buf.rect(22, 12, 4, 50, pal.mortar);
+    buf.rect(7, 8, 22, 5, pal.hi);
+    buf.rect(8, 6, 20, 3, pal.roofTrim);
     buf.rect(10, 6, 16, 1, '#ffffff');
-    // 3 组发光符文折纹
+    // 鸣潮四芒星 + 折纹共鸣符
     for (const ry of [24, 36, 48]) {
       buf.line(18, ry, 14, ry + 4, pal.rune, 2);
       buf.line(18, ry, 22, ry + 4, pal.rune, 2);
@@ -1546,39 +1733,34 @@
 
   function makeSignpostSprite(pal) {
     const buf = new PixelBuf(32, 36);
-    buf.ell(16, 32, 6, 2.2, pal.snowSh);
+    buf.ell(16, 32, 6, 2.2, pal.mortar);
     buf.rect(14, 16, 4, 16, '#4f3528');
     buf.poly([[6, 8], [22, 8], [27, 13], [22, 18], [6, 18]], '#6e4c3a');
-    buf.line(7, 9, 22, 9, pal.snow, 1);
+    buf.line(7, 9, 22, 9, pal.roofTrim, 1);
     buf.line(11, 13, 21, 13, '#fde68a', 1);
-    buf.px(19, 12, '#fde68a');
-    buf.px(19, 14, '#fde68a');
+    buf.px(19, 12, '#fde68a'); buf.px(19, 14, '#fde68a');
     buf.outline(OUTLINE);
     return buf.toCanvas();
   }
 
   function makeGateSprite(pal) {
-    // 116×82 挂双暖灯木牌坊大门（比奇圣城标杆建筑）
+    // 116×82 今州/拉古那生态牌坊大门
     const buf = new PixelBuf(116, 82);
-    // 两根立柱
     for (const x of [16, 90]) {
-      buf.rect(x, 22, 10, 54, '#4e3429');
-      buf.rect(x + 2, 22, 2, 54, '#735040');
-      buf.ell(x + 5, 76, 9, 3.2, pal.snow);
+      buf.rect(x, 22, 10, 54, pal.style === 'marble' ? '#94a3b8' : '#4e3429');
+      buf.rect(x + 2, 22, 2, 54, pal.style === 'marble' ? '#f8fafc' : '#735040');
+      buf.ell(x + 5, 76, 9, 3.2, pal.roofTrim);
     }
-    // 横梁与青瓦门楣
-    buf.rect(10, 20, 96, 8, '#5c3e30');
-    buf.poly([[4, 22], [14, 6], [102, 6], [112, 22]], '#24344a');
-    buf.rect(12, 5, 92, 4, pal.snow);
+    buf.rect(10, 20, 96, 8, pal.wall);
+    buf.poly([[4, 22], [14, 6], [102, 6], [112, 22]], pal.roof);
+    buf.rect(12, 5, 92, 4, pal.roofTrim);
     buf.rect(14, 5, 88, 2, '#ffffff');
-    // 牌匾
     buf.rect(42, 18, 32, 12, '#1a2332');
     buf.rect(43, 19, 30, 10, '#2a374b');
     buf.rect(46, 23, 24, 2, '#e2be68');
-    // 左右双暖光灯笼
     for (const lx of [28, 82]) {
       buf.rect(lx, 30, 8, 11, pal.glow);
-      buf.rect(lx + 2, 32, 4, 7, '#ffe082');
+      buf.rect(lx + 2, 32, 4, 7, '#fff3c4');
       buf.px(lx + 3, 34, '#ffffff');
       buf.rect(lx + 1, 28, 6, 2, '#3b2419');
       buf.rect(lx + 1, 41, 6, 2, '#3b2419');
@@ -1590,7 +1772,7 @@
   function makeBossStoneSprite(pal) {
     const buf = new PixelBuf(20, 14);
     buf.ell(10, 7, 8, 5, pal.mortar);
-    buf.ell(10, 6, 7, 4, pal.hi, pal.snow, pal.base);
+    buf.ell(10, 6, 7, 4, pal.hi, pal.detail, pal.base);
     buf.outline(OUTLINE);
     return buf.toCanvas();
   }
@@ -1602,13 +1784,14 @@
     const cy = map.safe ? Math.round(H * 0.5) : Math.round(H * 0.24);
 
     if (map.safe) {
-      // 比奇圣城标杆：北侧古风大屋 + 挂双灯牌坊 + 广场围栏 + 环绕暖光灯柱 + 四角积雪松林
+      // 今州城主广场：中央鸣潮中枢信标 + 四周琉璃瓦阁 + 牌坊 + 宫灯 + 银杏林
+      props.push({ kind: 'beacon', x: cx, y: cy - 38, runeLight: true });
       props.push({ kind: 'gate', x: cx, y: 120, light: true, lightOffsets: [[-30, -8], [30, -8]] });
-      props.push({ kind: 'house', x: cx - 320, y: 150, light: true, lightOffsets: [[-48, 8], [48, 8]] });
-      props.push({ kind: 'house', x: cx + 320, y: 150, light: true, lightOffsets: [[-48, 8], [48, 8]] });
-      props.push({ kind: 'house', x: cx - 340, y: H - 120, light: true, lightOffsets: [[-48, 8], [48, 8]] });
-      props.push({ kind: 'house', x: cx + 340, y: H - 120, light: true, lightOffsets: [[-48, 8], [48, 8]] });
-      props.push({ kind: 'signpost', x: cx + 220, y: cy - 30 });
+      props.push({ kind: 'house', x: cx - 320, y: 155, light: true, lightOffsets: [[-48, 8], [48, 8]] });
+      props.push({ kind: 'house', x: cx + 320, y: 155, light: true, lightOffsets: [[-48, 8], [48, 8]] });
+      props.push({ kind: 'house', x: cx - 340, y: H - 115, light: true, lightOffsets: [[-48, 8], [48, 8]] });
+      props.push({ kind: 'house', x: cx + 340, y: H - 115, light: true, lightOffsets: [[-48, 8], [48, 8]] });
+      props.push({ kind: 'signpost', x: cx + 215, y: cy - 20 });
       for (let fx = 140; fx < W - 140; fx += 96) {
         if (Math.abs(fx - cx) > 130) {
           props.push({ kind: 'fence', x: fx, y: 245 });
@@ -1618,59 +1801,80 @@
       for (const [lx, ly] of [[cx - 210, cy - 150], [cx + 210, cy - 150], [cx - 210, cy + 160], [cx + 210, cy + 160]]) {
         props.push({ kind: 'lantern', x: lx, y: ly, light: true, lightOffsets: [[8, -14]] });
       }
-      for (let i = 0; i < 24; i++) {
-        const px = i < 12 ? (70 + (i % 2) * 52) : (W - 70 - (i % 2) * 52);
-        const py = 100 + (i % 12) * 76;
+      for (let i = 0; i < 26; i++) {
+        const px = i < 13 ? (72 + (i % 2) * 56) : (W - 72 - (i % 2) * 56);
+        const py = 95 + (i % 13) * 70;
         props.push({ kind: 'pine', x: px, y: py });
       }
     } else {
-      // 战斗图：Boss 区域双符文石柱 + 鹅卵石石阵（落霞图6同款！）
-      props.push({ kind: 'rune_pillar', x: cx - 155, y: cy - 45, runeLight: true });
-      props.push({ kind: 'rune_pillar', x: cx + 155, y: cy - 45, runeLight: true });
-      if (pal.benchmark) {
-        // 比奇野外标杆：南/北村落屋檐 + 栅栏 + 路标 + 暖光灯柱 + 边缘积雪松林
-        props.push({ kind: 'house', x: 260, y: H - 110, light: true, lightOffsets: [[-48, 8], [48, 8]] });
-        props.push({ kind: 'house', x: W - 260, y: H - 110, light: true, lightOffsets: [[-48, 8], [48, 8]] });
-        props.push({ kind: 'gate', x: cx, y: H - 125, light: true, lightOffsets: [[-30, -8], [30, -8]] });
-        props.push({ kind: 'signpost', x: cx + 185, y: H * 0.56 });
-        for (let fx = 160; fx < W - 160; fx += 140) {
-          if (Math.abs(fx - cx) > 170) props.push({ kind: 'fence', x: fx, y: H - 235 });
-        }
+      // 全 8 张战斗图统一达到标杆级高密度生态布景！
+      // 1. Boss 领主区域：双高耸声痕符文石柱 + 侧翼晶簇
+      props.push({ kind: 'rune_pillar', x: cx - 165, y: cy - 42, runeLight: true });
+      props.push({ kind: 'rune_pillar', x: cx + 165, y: cy - 42, runeLight: true });
+      props.push({ kind: 'crystal_cluster', x: cx - 245, y: cy + 25, runeLight: true });
+      props.push({ kind: 'crystal_cluster', x: cx + 245, y: cy + 25, runeLight: true });
+
+      // 2. 南侧安全入口据点（信标 + 牌坊/楼阁 + 围栏 + 路标）
+      props.push({ kind: 'beacon', x: cx - 135, y: H - 175, runeLight: true });
+      props.push({ kind: 'gate', x: cx, y: H - 120, light: true, lightOffsets: [[-30, -8], [30, -8]] });
+      props.push({ kind: 'house', x: 270, y: H - 110, light: true, lightOffsets: [[-48, 8], [48, 8]] });
+      props.push({ kind: 'house', x: W - 270, y: H - 110, light: true, lightOffsets: [[-48, 8], [48, 8]] });
+      props.push({ kind: 'signpost', x: cx + 175, y: Math.round(H * 0.56) });
+      for (let fx = 160; fx < W - 160; fx += 140) {
+        if (Math.abs(fx - cx) > 175) props.push({ kind: 'fence', x: fx, y: H - 235 });
       }
-      // 沿地图中轴与四个象限布置暖光灯柱/火盆
+
+      // 3. 中部战场生态地标：暖灯柱 + 发光晶簇/遗迹柱（形成高低层次但绝不卡住走位）
       const lPts = [
-        [cx - 260, cy + 80], [cx + 260, cy + 80],
-        [W * 0.25, H * 0.52], [W * 0.75, H * 0.52],
-        [W * 0.30, H * 0.78], [W * 0.70, H * 0.78],
+        [cx - 260, cy + 95], [cx + 260, cy + 95],
+        [W * 0.24, H * 0.48], [W * 0.76, H * 0.48],
+        [W * 0.28, H * 0.74], [W * 0.72, H * 0.74],
       ];
       for (const [lx, ly] of lPts) {
         props.push({ kind: 'lantern', x: Math.round(lx), y: Math.round(ly), light: true, lightOffsets: [[8, -14]] });
       }
-      // 边缘松林 / 岩石柱环抱（不遮挡核心刷怪区）
-      const borderKind = pal.benchmark ? 'pine' : 'rune_pillar';
-      const step = pal.benchmark ? 95 : 220;
-      for (let y = 110; y < H - 110; y += step) {
-        props.push({ kind: borderKind, x: 64 + Math.round(hash2(y, 1, map.index + 1) * 34), y, runeLight: !pal.benchmark });
-        props.push({ kind: borderKind, x: W - 64 - Math.round(hash2(y, 2, map.index + 1) * 34), y, runeLight: !pal.benchmark });
+      const cPts = [
+        [W * 0.17, H * 0.30], [W * 0.83, H * 0.30],
+        [W * 0.16, H * 0.62], [W * 0.84, H * 0.62],
+        [cx - 320, H * 0.56], [cx + 320, H * 0.56],
+      ];
+      for (const [kx, ky] of cPts) {
+        props.push({ kind: 'crystal_cluster', x: Math.round(kx), y: Math.round(ky), runeLight: true });
       }
-      for (let x = 160; x < W - 160; x += step * 1.4) {
-        if (Math.abs(x - cx) > 220) {
-          props.push({ kind: borderKind, x: Math.round(x), y: 74, runeLight: !pal.benchmark });
+
+      // 4. 地图四周高密度生态林带/晶柱群环抱
+      const isTreeBiome = ['plains', 'mire', 'firmament', 'ragunna'].includes(pal.style);
+      const borderKind = isTreeBiome ? 'pine' : 'rune_pillar';
+      const altKind = isTreeBiome ? 'crystal_cluster' : 'pine';
+      const step = isTreeBiome ? 88 : 135;
+      let bi = 0;
+      for (let y = 95; y < H - 105; y += step) {
+        const useAlt = (bi++ % 3 === 2);
+        const k = useAlt ? altKind : borderKind;
+        props.push({ kind: k, x: 62 + Math.round(hash2(y, 1, map.index + 1) * 38), y, runeLight: k !== 'pine' });
+        props.push({ kind: k, x: W - 62 - Math.round(hash2(y, 2, map.index + 1) * 38), y, runeLight: k !== 'pine' });
+      }
+      for (let x = 150; x < W - 150; x += 120) {
+        if (Math.abs(x - cx) > 230) {
+          props.push({ kind: borderKind, x: Math.round(x), y: 74, runeLight: borderKind !== 'pine' });
         }
       }
     }
-    return props;
+    return props.sort((a, b) => a.y - b.y);
   }
 
   function getMapThemePack(map) {
-    const tileKey = (map && map.theme && map.theme.tile) || 'forest';
+    const tileKey = (map && map.theme && map.theme.tile) || 'plains';
     const cacheKey = `${map.id}|${tileKey}`;
     if (mapPackCache.has(cacheKey)) return mapPackCache.get(cacheKey);
-    const pal = TILE_PALETTES[tileKey] || TILE_PALETTES.forest;
+    const pal = TILE_PALETTES[tileKey] || TILE_PALETTES.plains;
     const pack = {
       pal,
-      tiles: [0, 1, 2, 3].map(v => makeStoneTile(pal, v)),
+      tiles: [0, 1, 2, 3].map(v => makeBiomeTile(pal, v, false)),
+      roadTile: makeBiomeTile(pal, 0, true),
       sprites: {
+        beacon: makeBeaconSprite(pal),
+        crystal_cluster: makeCrystalClusterSprite(pal),
         house: makeHouseSprite(pal),
         gate: makeGateSprite(pal),
         pine: makePineSprite(pal),
