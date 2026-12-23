@@ -81,17 +81,8 @@
 
     getLiveHeroPortraitUrl() {
       const e = this.engine;
-      const PA = global.PIXEL_ART;
-      if (!PA || !PA.getHeroPortraitDataUrl) return (e.getClassConfig() || {}).portrait || '';
-      const app = e.getActiveAppearance();
-      return PA.getHeroPortraitDataUrl({
-        classId: e.player.classId,
-        armorId: app.armor ? app.armor.id : 'novice',
-        weaponId: app.weapon ? app.weapon.id : 'iron',
-        helmetId: app.helmet ? app.helmet.id : 'none',
-        capeId: app.capeId || 'auto',
-        hairStyle: app.hairStyle || 'default',
-      });
+      if (e.player && e.player.classId === 'carlotta') return 'assets/avatar_carlotta.png';
+      return 'assets/avatar_rover.png';
     }
 
     applyStaticPixelIcons() {
@@ -1263,33 +1254,53 @@
         </div>
       `;
 
-      // 绘制大号 3.2x 锐利 32-bit 纸娃娃预览（带脚底阴影与地面砖饰）
+      // 绘制画师级 32-bit 精绘 Q 版角色预览（支持羽翼/神环幻化效果与隐藏幻化纯原版展示）
       const cv = document.getElementById('wardrobePreviewCanvas');
-      if (cv && global.PIXEL_ART && global.PIXEL_ART.getHeroSprite) {
+      if (cv) {
         const cctx = cv.getContext('2d');
-        cctx.clearRect(0, 0, cv.width, cv.height);
-        cctx.fillStyle = '#131d2d';
-        cctx.fillRect(0, 0, cv.width, cv.height);
-        cctx.fillStyle = 'rgba(0,0,0,0.42)';
-        cctx.fillRect(62, 148, 96, 12);
-        const sp = global.PIXEL_ART.getHeroSprite({
-          classId: e.player.classId,
-          armorId: app.armor ? app.armor.id : 'novice',
-          weaponId: app.weapon ? app.weapon.id : 'iron',
-          helmetId: app.helmet ? app.helmet.id : 'none',
-          capeId: app.capeId || 'auto',
-          hairStyle: app.hairStyle || 'default',
-          frame: 0,
-          attack: false,
-          sniperMode: false,
-          facing: 1,
-        });
-        if (sp && !sp._headless) {
-          cctx.imageSmoothingEnabled = false;
-          const sc = 3;
-          const dw = sp.width * sc, dh = sp.height * sc;
-          cctx.drawImage(sp, Math.round((cv.width - dw) * 0.5), Math.round(cv.height - dh - 8), dw, dh);
-        }
+        const drawStage = (img) => {
+          cctx.clearRect(0, 0, cv.width, cv.height);
+          cctx.fillStyle = '#131d2d';
+          cctx.fillRect(0, 0, cv.width, cv.height);
+          const g = cctx.createRadialGradient(cv.width * 0.5, cv.height * 0.48, 10, cv.width * 0.5, cv.height * 0.5, 95);
+          g.addColorStop(0, e.isCarlotta() ? 'rgba(216,30,91,0.22)' : 'rgba(56,189,248,0.22)');
+          g.addColorStop(1, 'rgba(10,16,26,0)');
+          cctx.fillStyle = g;
+          cctx.fillRect(0, 0, cv.width, cv.height);
+          // 脚底阴影
+          cctx.fillStyle = 'rgba(0,0,0,0.42)';
+          cctx.beginPath();
+          cctx.ellipse(cv.width * 0.5, cv.height - 18, 46, 10, 0, 0, Math.PI * 2);
+          cctx.fill();
+          // 未隐藏时预览羽翼/光环效果
+          if (!app.hidden && app.armor && app.armor.wing && global.GameRenderer) {
+            cctx.save();
+            cctx.translate(cv.width * 0.5, cv.height - 54);
+            cctx.scale(1.6, 1.6);
+            global.GameRenderer.prototype.drawHeroWings.call({}, cctx, app.armor, 0.5, 0);
+            cctx.restore();
+          }
+          if (!app.hidden && app.helmet && app.helmet.id === 'halo') {
+            cctx.save();
+            cctx.strokeStyle = '#fbbf24';
+            cctx.lineWidth = 2.2;
+            cctx.beginPath();
+            cctx.arc(cv.width * 0.5, 42, 24, 0, Math.PI * 2);
+            cctx.stroke();
+            cctx.restore();
+          }
+          if (img && img.complete && img.naturalWidth > 0) {
+            cctx.imageSmoothingEnabled = true;
+            cctx.imageSmoothingQuality = 'high';
+            const sz = 152;
+            cctx.drawImage(img, Math.round((cv.width - sz) * 0.5), cv.height - sz - 12, sz, sz);
+          }
+        };
+        const srcPath = e.isCarlotta() ? 'assets/sprite_carlotta.png' : 'assets/sprite_rover.png';
+        const prevImg = new Image();
+        prevImg.onload = () => drawStage(prevImg);
+        prevImg.src = srcPath;
+        if (prevImg.complete) drawStage(prevImg);
       }
 
       this.modalBodyEl.querySelectorAll('.wardrobe-tile').forEach(el => {

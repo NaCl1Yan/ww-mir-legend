@@ -17,10 +17,15 @@
       this.camY = 0;
       this.dpr = Math.min(window.devicePixelRatio || 1, 2);
       this.cutinImages = {};
+      this.heroSprites = {};
       if (typeof Image !== 'undefined') {
         const img = new Image();
         img.src = 'assets/carlotta_ult_cutin.jpg';
         this.cutinImages['assets/carlotta_ult_cutin.jpg'] = img;
+        const sc = new Image(); sc.src = 'assets/sprite_carlotta.png';
+        const sr = new Image(); sr.src = 'assets/sprite_rover.png';
+        this.heroSprites.carlotta = sc;
+        this.heroSprites.rover_thunder = sr;
       }
       this.resize();
     }
@@ -742,25 +747,90 @@
         }
       }
 
-      const PA = global.PIXEL_ART;
-      if (PA && PA.getHeroSprite) {
-        const sp = PA.getHeroSprite({
-          classId: p.classId,
-          armorId: app.armor ? app.armor.id : 'novice',
-          weaponId: app.weapon ? app.weapon.id : 'iron',
-          helmetId: app.helmet ? app.helmet.id : 'none',
-          capeId: app.capeId || 'auto',
-          hairStyle: app.hairStyle || 'default',
-          frame,
-          attack: p.swingAnim > 0.25,
-          sniperMode: inGunDance,
-          facing,
-        });
-        if (sp && !sp._headless) {
-          ctx.imageSmoothingEnabled = false;
-          const dw = Math.round(sp.width * 1.85);
-          const dh = Math.round(sp.height * 1.85);
-          ctx.drawImage(sp, Math.round(-dw * 0.5), Math.round(-dh + 24), dw, dh);
+      // 幻化羽翼 / 披风 / 头冠光环叠层（开启「隐藏幻化」时不显示，100% 纯净展示鸣潮原版角色！）
+      if (!app.hidden && app.armor && app.armor.wing) {
+        this.drawHeroWings(ctx, app.armor, t, moving ? Math.sin(p.walkPhase * 1.4) * 2.5 : Math.sin(t * 3) * 1.2);
+      }
+      if (!app.hidden && app.helmet && app.helmet.id === 'halo') {
+        ctx.save();
+        ctx.translate(0, -64);
+        ctx.rotate(t * 1.4);
+        ctx.strokeStyle = '#fbbf24';
+        ctx.shadowColor = '#fbbf24';
+        ctx.shadowBlur = 10;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, 15, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 优先渲染画师级 32-bit 高清精绘 Q 版透明精灵（带呼吸弹性、奔跑轻跳与出招前冲！）
+      const chibiImg = this.heroSprites && this.heroSprites[p.classId];
+      if (chibiImg && chibiImg.complete && chibiImg.naturalWidth > 0) {
+        const hopY = moving ? -Math.abs(Math.sin(p.walkPhase * 1.5)) * 6.5 : 0;
+        const breathe = moving ? 0 : Math.sin(t * 3.4) * 0.025;
+        const tilt = moving ? Math.sin(p.walkPhase * 1.5) * 0.065 : 0;
+        const swingKick = p.swingAnim > 0 ? Math.sin(p.swingAnim * Math.PI) : 0;
+        const lungeX = swingKick * (isCarlotta ? -3.5 : 6.5);
+        const drawSz = isCarlotta ? 96 : 94;
+
+        ctx.save();
+        ctx.translate(lungeX * facing, 20 + hopY);
+        ctx.scale(facing * (1 - breathe * 0.6), 1 + breathe);
+        ctx.rotate(tilt + (isCarlotta ? -swingKick * 0.05 : swingKick * 0.14));
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        // 柔和底光增强暗砖对比度（不抢细节）
+        if (inGunDance) {
+          ctx.shadowColor = '#e11d48';
+          ctx.shadowBlur = 14;
+        } else if (p.overdriveTimer > 0) {
+          ctx.shadowColor = '#fbbf24';
+          ctx.shadowBlur = 14;
+        }
+        ctx.drawImage(chibiImg, -drawSz * 0.5, -drawSz, drawSz, drawSz);
+        ctx.shadowBlur = 0;
+
+        // 珂莱塔【枪花轮舞】期间在持枪位叠加晶化狙击光束枪管辉光
+        if (inGunDance) {
+          ctx.fillStyle = '#e8f4ff';
+          ctx.strokeStyle = '#38bdf8';
+          ctx.shadowColor = '#e11d48';
+          ctx.shadowBlur = 12;
+          ctx.lineWidth = 1.4;
+          ctx.fillRect(16, -54, 34, 4.5);
+          ctx.strokeRect(16, -54, 34, 4.5);
+          ctx.fillStyle = '#e11d48';
+          ctx.fillRect(22, -53, 10, 2.5);
+          ctx.fillStyle = '#a5f3fc';
+          ctx.beginPath();
+          ctx.arc(51, -51.8, 3.2 + Math.sin(t * 16) * 0.9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.shadowBlur = 0;
+        }
+        ctx.restore();
+      } else {
+        const PA = global.PIXEL_ART;
+        if (PA && PA.getHeroSprite) {
+          const sp = PA.getHeroSprite({
+            classId: p.classId,
+            armorId: app.armor ? app.armor.id : 'novice',
+            weaponId: app.weapon ? app.weapon.id : 'iron',
+            helmetId: app.helmet ? app.helmet.id : 'none',
+            capeId: app.capeId || 'auto',
+            hairStyle: app.hairStyle || 'default',
+            frame,
+            attack: p.swingAnim > 0.25,
+            sniperMode: inGunDance,
+            facing,
+          });
+          if (sp && !sp._headless) {
+            ctx.imageSmoothingEnabled = false;
+            const dw = Math.round(sp.width * 1.85);
+            const dh = Math.round(sp.height * 1.85);
+            ctx.drawImage(sp, Math.round(-dw * 0.5), Math.round(-dh + 24), dw, dh);
+          }
         }
       }
 
@@ -821,18 +891,18 @@
       const hpPct = engine.stats ? Math.max(0, p.hp / engine.stats.maxHp) : 1;
       const fortified = engine.isFortified && engine.isFortified();
       ctx.fillStyle = 'rgba(12, 18, 30, 0.88)';
-      ctx.fillRect(-26, -62, 52, 6);
+      ctx.fillRect(-26, -80, 52, 6);
       ctx.fillStyle = '#cf3d47';
-      ctx.fillRect(-25, -61, 50 * hpPct, 4);
+      ctx.fillRect(-25, -79, 50 * hpPct, 4);
       if ((p.fortify || 0) > 0 && engine.stats) {
         const ftPct = Math.min(1, p.fortify / engine.stats.maxHp);
         ctx.fillStyle = fortified ? '#fb7185' : 'rgba(251, 113, 133, 0.55)';
-        ctx.fillRect(-25, -59, 50 * ftPct, 2);
+        ctx.fillRect(-25, -77, 50 * ftPct, 2);
       }
       if (p.shield > 0 && engine.stats) {
         const shPct = Math.min(1, p.shield / engine.stats.maxHp);
         ctx.fillStyle = '#e6b35a';
-        ctx.fillRect(-25, -61, 50 * shPct, 2);
+        ctx.fillRect(-25, -79, 50 * shPct, 2);
       }
 
       ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
@@ -840,13 +910,13 @@
       const heroLabel = `Lv.${p.lv} ${p.name}${enhTag}`;
       const hw = ctx.measureText(heroLabel).width;
       ctx.fillStyle = 'rgba(14, 22, 36, 0.86)';
-      ctx.fillRect(-hw * 0.5 - 6, -80, hw + 12, 16);
+      ctx.fillRect(-hw * 0.5 - 6, -98, hw + 12, 16);
       ctx.strokeStyle = app.uniqueCount >= 3 ? '#e6b35a' : 'rgba(200, 168, 107, 0.55)';
       ctx.lineWidth = 1;
-      ctx.strokeRect(-hw * 0.5 - 6, -80, hw + 12, 16);
+      ctx.strokeRect(-hw * 0.5 - 6, -98, hw + 12, 16);
       ctx.textAlign = 'center';
       ctx.fillStyle = app.uniqueCount >= 3 ? '#fde68a' : '#f1f5f9';
-      ctx.fillText(heroLabel, 0, -68);
+      ctx.fillText(heroLabel, 0, -86);
 
       ctx.restore();
     }

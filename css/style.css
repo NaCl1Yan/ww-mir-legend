@@ -728,15 +728,16 @@ input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--teal); c
   .class-pick-art { max-height: 250px; }
 }
 
-/* ==================== 32-bit 像素图标、头像与落霞式「幻化」预览面板 ==================== */
-.px-ico, .px-avatar, #wardrobePreviewCanvas {
+/* ==================== 32-bit 像素图标、精绘头像与落霞式「幻化」预览面板 ==================== */
+.px-ico {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
-}
-.px-ico {
   display: inline-block;
   vertical-align: middle;
   flex-shrink: 0;
+}
+.px-avatar, #wardrobePreviewCanvas {
+  image-rendering: auto;
 }
 .hero-avatar-wrap {
   border-radius: 3px;
