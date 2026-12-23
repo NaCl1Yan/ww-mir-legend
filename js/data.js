@@ -1148,11 +1148,33 @@
       { id: 'emperor', name: '沙城至尊神翼', tier: 7, coat: '#1b1410', trim: '#fbbf24', wing: 'solar',   desc: '鸣渊星辉双翼与赤金龙袍' },
     ],
     helmet: [
-      { id: 'none',    name: '凌厉黑发（无饰）', tier: 1, color: '#0b0e14', desc: '展现漂泊者经典黑发金瞳' },
+      { id: 'none',    name: '原版默认发型',   tier: 1, color: '#232a32', desc: '展示角色官方原版经典造型' },
       { id: 'circlet', name: '星纹战额环',     tier: 2, color: '#38bdf8', desc: '苍蓝微光发带额饰' },
       { id: 'horn',    name: '苍雷龙角冠',     tier: 5, color: '#5eead4', desc: '晶莹青龙双角战冠' },
       { id: 'crimson', name: '赤月血晶冕',     tier: 6, color: '#f43f5e', desc: '悬浮猩红星晶王冕' },
       { id: 'halo',    name: '至尊鎏金神环',   tier: 7, color: '#fbbf24', desc: '脑后旋转的鸣潮鎏金声痕光环' },
+    ],
+    cape: [
+      { id: 'scarf_crimson', name: '朱砂围巾',     tier: 1, color: '#d62848', desc: '落霞同款飘逸朱砂长围巾' },
+      { id: 'scarf_teal',    name: '苍雷围巾',     tier: 1, color: '#2dd4bf', desc: '共鸣流光青碧围巾' },
+      { id: 'cape_gold',     name: '鎏金贵族披风', tier: 1, color: '#c89b4b', desc: '深纹鎏金礼服披风' },
+      { id: 'cape_frost',    name: '初雪寒月披风', tier: 1, color: '#38bdf8', desc: '黎那汐塔寒霜披风' },
+      { id: 'wing_thunder',  name: '苍雷晶翼',     tier: 1, color: '#5eead4', desc: '高频声痕结晶双翼' },
+      { id: 'wing_crimson',  name: '赤霄血焰翼',   tier: 1, color: '#e11d48', desc: '莫塔里绯红晶焰双翼' },
+      { id: 'none',          name: '隐去披风',     tier: 1, color: '#64748b', desc: '纯净展现服装背部剪裁' },
+    ],
+    hair: [
+      { id: 'default', name: '原版发色', tier: 1, color: '#e2e8f0', desc: '官方原版经典发色（漂泊者黑 / 珂莱塔银白）' },
+      { id: 'frost',   name: '初雪霜银', tier: 1, color: '#bae6fd', desc: '清冷初雪霜色发泽' },
+      { id: 'rose',    name: '欧泊樱辉', tier: 1, color: '#fbcfe8', desc: '淡淡欧泊晶彩发泽' },
+      { id: 'crimson', name: '暗夜绯棕', tier: 1, color: '#881337', desc: '深邃暗夜酒红发泽' },
+    ],
+    presets: [
+      { id: 'canon',   name: '原版经典', weapon: 'iron',     armor: 'novice',  helmet: 'none',    cape: 'auto',          hair: 'default' },
+      { id: 'snow',    name: '落霞初雪', weapon: 'crescent', armor: 'woma',    helmet: 'circlet', cape: 'scarf_crimson', hair: 'default' },
+      { id: 'crimson', name: '赤霄盛装', weapon: 'twinblade',armor: 'chiyue',  helmet: 'crimson', cape: 'wing_crimson',  hair: 'default' },
+      { id: 'thunder', name: '苍雷龙域', weapon: 'tulong',   armor: 'thunder', helmet: 'horn',    cape: 'wing_thunder',  hair: 'frost'   },
+      { id: 'gold',    name: '寒月鎏金', weapon: 'kaitian',  armor: 'emperor', helmet: 'halo',    cape: 'cape_gold',     hair: 'default' },
     ],
   };
 

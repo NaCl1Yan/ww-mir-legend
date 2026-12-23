@@ -217,9 +217,15 @@
       // 暗金威能法典
       this.codex = {};
 
-      // 外观幻化衣橱
-      this.transmog = { weapon: 'auto', armor: 'auto', helmet: 'auto' };
-      this.unlockedAppearances = { weapon: ['iron'], armor: ['novice'], helmet: ['none'] };
+      // 外观幻化衣橱（落霞式分层纸娃娃：武器/铠甲/头饰/披风/发色，全部外观可直接自由试穿幻化）
+      this.transmog = { weapon: 'auto', armor: 'auto', helmet: 'auto', cape: 'auto', hair: 'default' };
+      this.unlockedAppearances = {
+        weapon: D.APPEARANCES.weapon.map(x => x.id),
+        armor:  D.APPEARANCES.armor.map(x => x.id),
+        helmet: D.APPEARANCES.helmet.map(x => x.id),
+        cape:   D.APPEARANCES.cape.map(x => x.id),
+        hair:   D.APPEARANCES.hair.map(x => x.id),
+      };
 
       this.equipped.weapon = this.generateItem(1, 0, 'weapon');
       this.equipped.armor = this.generateItem(1, 0, 'armor');
@@ -618,12 +624,23 @@
     }
 
     setTransmog(category, id) {
-      if (!this.transmog[category]) return;
-      if (id === 'auto' || (this.unlockedAppearances[category] && this.unlockedAppearances[category].includes(id))) {
+      if (!(category in this.transmog)) return;
+      if (id === 'auto' || id === 'default' || (this.unlockedAppearances[category] && this.unlockedAppearances[category].includes(id))) {
         this.transmog[category] = id;
         SFX.playPickup();
         this.emit('appearanceChanged');
       }
+    }
+
+    applyTransmogPreset(preset) {
+      if (!preset) return;
+      this.transmog.weapon = preset.weapon || 'auto';
+      this.transmog.armor  = preset.armor  || 'auto';
+      this.transmog.helmet = preset.helmet || 'auto';
+      this.transmog.cape   = preset.cape   || 'auto';
+      this.transmog.hair   = preset.hair   || 'default';
+      SFX.playPickup();
+      this.emit('appearanceChanged');
     }
 
     getActiveAppearance() {
@@ -637,6 +654,8 @@
         weapon: D.APPEARANCES.weapon.find(x => x.id === weaponId) || D.APPEARANCES.weapon[0],
         armor:  D.APPEARANCES.armor.find(x => x.id === armorId)   || D.APPEARANCES.armor[0],
         helmet: D.APPEARANCES.helmet.find(x => x.id === helmetId) || D.APPEARANCES.helmet[0],
+        capeId: this.transmog.cape || 'auto',
+        hairStyle: this.transmog.hair || 'default',
         uniqueCount,
       };
     }
@@ -4446,12 +4465,14 @@
         this.keystone = (data.keystone && D.KEYSTONE_MAP[data.keystone]) ? data.keystone : null;
         if (Array.isArray(data.hotbar) && data.hotbar.length === 5) this.hotbar = data.hotbar.slice();
         if (data.codex && typeof data.codex === 'object') this.codex = Object.assign({}, data.codex);
-        if (data.transmog) this.transmog = Object.assign({ weapon: 'auto', armor: 'auto', helmet: 'auto' }, data.transmog);
-        if (data.unlockedAppearances) {
-          ['weapon', 'armor', 'helmet'].forEach(cat => {
-            if (Array.isArray(data.unlockedAppearances[cat])) data.unlockedAppearances[cat].forEach(id => this.unlockAppearance(cat, id));
-          });
-        }
+        if (data.transmog) this.transmog = Object.assign({ weapon: 'auto', armor: 'auto', helmet: 'auto', cape: 'auto', hair: 'default' }, data.transmog);
+        this.unlockedAppearances = {
+          weapon: D.APPEARANCES.weapon.map(x => x.id),
+          armor:  D.APPEARANCES.armor.map(x => x.id),
+          helmet: D.APPEARANCES.helmet.map(x => x.id),
+          cape:   D.APPEARANCES.cape.map(x => x.id),
+          hair:   D.APPEARANCES.hair.map(x => x.id),
+        };
       }
 
       const oldBag = Array.isArray(data.bag) ? data.bag : [];
@@ -4557,13 +4578,14 @@
         }
         this.hotbar = Array.isArray(data.hotbar) && data.hotbar.length === 5 ? data.hotbar.slice() : [defBasic, null, null, null, null];
         this.codex = data.codex && typeof data.codex === 'object' ? Object.assign({}, data.codex) : {};
-        this.transmog = Object.assign({ weapon: 'auto', armor: 'auto', helmet: 'auto' }, data.transmog || {});
-        this.unlockedAppearances = { weapon: ['iron'], armor: ['novice'], helmet: ['none'] };
-        if (data.unlockedAppearances) {
-          ['weapon', 'armor', 'helmet'].forEach(cat => {
-            if (Array.isArray(data.unlockedAppearances[cat])) data.unlockedAppearances[cat].forEach(id => this.unlockAppearance(cat, id));
-          });
-        }
+        this.transmog = Object.assign({ weapon: 'auto', armor: 'auto', helmet: 'auto', cape: 'auto', hair: 'default' }, data.transmog || {});
+        this.unlockedAppearances = {
+          weapon: D.APPEARANCES.weapon.map(x => x.id),
+          armor:  D.APPEARANCES.armor.map(x => x.id),
+          helmet: D.APPEARANCES.helmet.map(x => x.id),
+          cape:   D.APPEARANCES.cape.map(x => x.id),
+          hair:   D.APPEARANCES.hair.map(x => x.id),
+        };
         this.unlockedMapIdx = clamp(data.unlockedMapIdx || 1, 1, D.MAPS.length - 1);
         this.lastCombatMapId = (data.lastCombatMapId && D.MAP_BY_ID[data.lastCombatMapId]) ? data.lastCombatMapId : 'biqi_wild';
         this.currentMapId = (data.currentMapId && D.MAP_BY_ID[data.currentMapId]) ? data.currentMapId : this.lastCombatMapId;

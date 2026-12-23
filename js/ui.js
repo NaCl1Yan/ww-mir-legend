@@ -67,8 +67,47 @@
         else if ((type === 'mapChanged' || type === 'mapUnlocked') && this.activeModal === 'maps') this.renderMapsModal();
       };
 
+      this.applyStaticPixelIcons();
       this.renderLogs();
       this.updateHUD();
+    }
+
+    pxIconHtml(kind, key, color = '#d9b872', sub = '', size = 22) {
+      const PA = global.PIXEL_ART;
+      const url = PA && PA.getIconDataUrl ? PA.getIconDataUrl(kind, key, color, sub) : '';
+      if (!url) return '';
+      return `<img class="px-ico" src="${url}" width="${size}" height="${size}" alt="" />`;
+    }
+
+    getLiveHeroPortraitUrl() {
+      const e = this.engine;
+      const PA = global.PIXEL_ART;
+      if (!PA || !PA.getHeroPortraitDataUrl) return (e.getClassConfig() || {}).portrait || '';
+      const app = e.getActiveAppearance();
+      return PA.getHeroPortraitDataUrl({
+        classId: e.player.classId,
+        armorId: app.armor ? app.armor.id : 'novice',
+        weaponId: app.weapon ? app.weapon.id : 'iron',
+        helmetId: app.helmet ? app.helmet.id : 'none',
+        capeId: app.capeId || 'auto',
+        hairStyle: app.hairStyle || 'default',
+      });
+    }
+
+    applyStaticPixelIcons() {
+      const map = [
+        ['#btnNavChar .nav-ico', 'ui', 'bag', '#d6924a', 22],
+        ['#btnNavSkills .nav-ico', 'ui', 'skills', '#38bdf8', 22],
+        ['#btnNavCodex .nav-ico', 'ui', 'codex', '#c25e28', 22],
+        ['#btnNavEnhance .nav-ico', 'ui', 'enhance', '#94a3b8', 22],
+        ['#btnNavMaps .nav-ico', 'ui', 'maps', '#d9c398', 22],
+        ['#btnNavAuto .nav-ico', 'ui', 'auto', '#94a3b8', 22],
+      ];
+      map.forEach(([sel, k, key, col, sz]) => {
+        const el = document.querySelector(sel);
+        const h = this.pxIconHtml(k, key, col, '', sz);
+        if (el && h) el.innerHTML = h;
+      });
     }
 
     // 动态渲染 5 格自由装配技能栏 + Q 药剂 + F 内挂
@@ -101,16 +140,13 @@
           const costCol = sk.energyDelta > 0 ? '#4ade80' : '#38bdf8';
           const isDragonEmblem = sk.id === 'mast_dragon';
           const isCarlottaEmblem = sk.id === 'c_ult_fatal' || sk.id === 'c_ult_mirrors';
-          const bgImgHtml = isDragonEmblem
-            ? '<img class="sk-bg-img" src="assets/dragon_emblem.jpg" alt="青龙" />'
-            : (isCarlottaEmblem ? '<img class="sk-bg-img" src="assets/carlotta_emblem.jpg" alt="莫塔里" />' : '');
+          const pxSk = this.pxIconHtml('skill', sk.id, sk.color, this.engine.player.classId, 26);
           div.className = 'skill-slot' + ((isDragonEmblem || isCarlottaEmblem) ? ' dragon-slot' : '');
           div.title = `${sk.name} [${idx + 1}] (${sk.category})\n${sk.desc}${brTxt}`;
           div.innerHTML = `
-            ${bgImgHtml}
             <span class="sk-key">${idx + 1}</span>
             ${costStr ? `<span class="sk-cost" style="color:${costCol}">${costStr}</span>` : ''}
-            <span class="sk-icon" style="color:${sk.color}">${(isDragonEmblem || isCarlottaEmblem) ? '' : sk.icon}</span>
+            <span class="sk-icon">${pxSk || sk.icon}</span>
             <span class="sk-name">${sk.name.slice(0, 4)}</span>
             <div class="sk-cd-mask" id="cd_slot_${idx}"></div>
           `;
@@ -123,7 +159,7 @@
       pot.className = 'skill-slot';
       pot.id = 'btnPotionSlot';
       pot.title = '瞬回声痕药剂 [Q]：立即回复 40% 生命';
-      pot.innerHTML = `<span class="sk-key">Q</span><span class="sk-icon" style="color:#4ade80">✚</span><span class="sk-name">声痕药</span><div class="sk-cd-mask" id="cd_potion"></div>`;
+      pot.innerHTML = `<span class="sk-key">Q</span><span class="sk-icon">${this.pxIconHtml('ui', 'potion', '#e11d48', '', 26) || '✚'}</span><span class="sk-name">声痕药</span><div class="sk-cd-mask" id="cd_potion"></div>`;
       pot.addEventListener('click', () => this.engine.usePotion(true));
       bar.appendChild(pot);
 
@@ -135,7 +171,7 @@
       autoBtn.style.justifyContent = 'center';
       autoBtn.style.minWidth = '66px';
       autoBtn.title = '一键切换免费智能内挂 [F]';
-      autoBtn.innerHTML = `<span style="font-size:15px;">✦</span><span id="autoBtnLabel">${this.engine.auto.enabled ? '挂机中' : '手动中'}</span>`;
+      autoBtn.innerHTML = `<span>${this.pxIconHtml('ui', 'auto', '#5eead4', '', 20) || '✦'}</span><span id="autoBtnLabel">${this.engine.auto.enabled ? '挂机中' : '手动中'}</span>`;
       autoBtn.addEventListener('click', () => this.toggleAuto());
       bar.appendChild(autoBtn);
     }
@@ -316,9 +352,11 @@
       const cls = e.getClassConfig();
       const maxEn = e.getMaxEnergy();
       const avImg = document.getElementById('hudAvatarImg');
-      if (avImg && cls && cls.portrait && avImg.getAttribute('src') !== cls.portrait) {
-        avImg.setAttribute('src', cls.portrait);
-        avImg.setAttribute('alt', cls.name);
+      const livePxUrl = this.getLiveHeroPortraitUrl();
+      if (avImg && livePxUrl && avImg.getAttribute('src') !== livePxUrl) {
+        avImg.setAttribute('src', livePxUrl);
+        avImg.setAttribute('alt', cls ? cls.name : '角色');
+        avImg.classList.add('px-avatar');
       }
 
       document.getElementById('hudLv').textContent = 'Lv.' + p.lv;
@@ -859,9 +897,10 @@
         const item = e.equipped[s.key];
         const enh = e.slotEnhance[s.key].lv;
         const rarColor = item ? D.RARITIES[item.rarity].color : '#64748b';
+        const pxIco = this.pxIconHtml('item', s.key, item ? rarColor : '#475569', e.player.classId, 24);
         return `
-          <div class="slot-card" data-eqslot="${s.key}" style="border-color:${item ? rarColor + 'aa' : 'rgba(255,255,255,0.1)'}">
-            <div class="slot-card-top"><span>${s.icon} ${s.name}</span><span class="slot-enh-tag">${enh > 0 ? '+' + enh : ''}</span></div>
+          <div class="slot-card" data-eqslot="${s.key}" style="border-color:${item ? rarColor + 'aa' : 'rgba(200,168,107,0.22)'}">
+            <div class="slot-card-top"><span style="display:inline-flex;align-items:center;gap:5px;">${pxIco}${s.name}</span><span class="slot-enh-tag">${enh > 0 ? '+' + enh : ''}</span></div>
             <div class="slot-item-name" style="color:${rarColor}">${item ? (item.rarity === 6 ? '♛ ' : '') + item.name : '未穿戴'}</div>
           </div>
         `;
@@ -905,10 +944,11 @@
             const isUp = (!cur || item.score > cur.score) && item.reqLv <= e.player.lv;
             const cantWear = item.reqLv > e.player.lv;
             const isUniq = item.rarity === 6;
+            const pxIco = this.pxIconHtml('item', item.slot, rar.color, e.player.classId, 24);
             return `
               <div class="item-cell ${isUniq ? 'is-unique' : ''}" data-bagid="${item.id}" style="border-color:${rar.color};background:${rar.bg}">
                 <div class="ic-slot">
-                  <span>${D.SLOT_MAP[item.slot].name} · T${item.tier}</span>
+                  <span style="display:inline-flex;align-items:center;gap:4px;">${pxIco}<span>T${item.tier}</span></span>
                   <span>${item.locked ? '<span class="item-lock">🔒</span>' : ''}${isUp ? '<span class="item-up">▲</span>' : ''}</span>
                 </div>
                 <div class="ic-name" style="color:${isUniq ? '#fde68a' : rar.color}">${isUniq ? '♛ ' : (item.setId ? '★' : '')}${item.name}</div>
@@ -921,7 +961,7 @@
         <div class="char-grid">
           <div class="equip-panel">
             <div class="equip-hero-showcase">
-              <img src="${cls.portrait}" alt="${cls.name}" />
+              <img class="px-avatar" src="${this.getLiveHeroPortraitUrl()}" alt="${cls.name}" />
               <div style="flex:1;">
                 <div style="font-size:15px;font-weight:700;color:var(--gold-bright);">${e.player.name} <span style="font-size:12px;color:var(--teal)">Lv.${e.player.lv}</span></div>
                 <div style="font-size:11px;color:#94a3b8;margin-top:1px;">${cls.title}</div>
@@ -1145,36 +1185,128 @@
     }
 
     // ========================================================
-    // 4. 外观幻化衣橱
+    // 4. 外观幻化衣橱（落霞村图5同款：大号 32-bit 纸娃娃实时预览 + 套装试穿 + 分部位像素选格）
     // ========================================================
     renderWardrobeModal() {
       const e = this.engine;
-      this.modalTitleEl.innerHTML = `<span>✨ 鸣潮外观幻化衣橱（获取对应阶梯装备自动解锁）</span>`;
+      const app = e.getActiveAppearance();
+      const cls = e.getClassConfig();
+      this.modalTitleEl.innerHTML = `<span>✨ 幻化衣橱 · ${cls.name}（实时同步像素小人与头像）</span>`;
 
-      const renderCat = (catKey, title) => {
-        const list = D.APPEARANCES[catKey];
-        const unlocked = e.unlockedAppearances[catKey] || [];
+      const presetsHtml = (D.APPEARANCES.presets || []).map(pr =>
+        `<button class="ww-btn sm" data-wpreset="${pr.id}">${pr.name}</button>`
+      ).join('');
+
+      const renderCat = (catKey, title, slotHint, autoLabel = '随') => {
+        const list = D.APPEARANCES[catKey] || [];
         const cur = e.transmog[catKey];
-        const autoCard = `<div class="wardrobe-card ${cur === 'auto' ? 'active' : ''}" data-wcat="${catKey}" data-wid="auto"><div style="font-weight:700;color:var(--teal);font-size:12px;">✦ 跟随当前穿戴装备</div><div style="font-size:11px;color:var(--text-sub);margin-top:3px;">自动展示实时穿戴造型</div></div>`;
-        const cards = list.map(a => {
-          const isUnl = unlocked.includes(a.id), isAct = cur === a.id;
+        const autoVal = catKey === 'hair' ? 'default' : 'auto';
+        const curObj = list.find(x => x.id === cur);
+        const curName = cur === autoVal ? (catKey === 'hair' ? '原版发色' : '跟随当前装备') : (curObj ? curObj.name : cur);
+
+        const autoTile = catKey === 'hair' ? '' : `
+          <div class="wardrobe-tile ${cur === 'auto' ? 'active' : ''}" data-wcat="${catKey}" data-wid="auto" title="跟随当前穿戴装备">
+            <span class="wt-auto">${autoLabel}</span>
+          </div>`;
+
+        const tiles = list.map(a => {
+          const isAct = cur === a.id;
+          let iconHtml = '';
+          if (slotHint === 'weapon' || slotHint === 'armor' || slotHint === 'helmet') {
+            iconHtml = this.pxIconHtml('item', slotHint, a.color || a.trim || '#d9b872', e.player.classId, 28);
+          } else {
+            iconHtml = `<span class="wt-swatch" style="background:${a.color || '#d9b872'}"></span>`;
+          }
           return `
-            <div class="wardrobe-card ${isAct ? 'active' : ''} ${!isUnl ? 'locked' : ''}" data-wcat="${catKey}" data-wid="${a.id}">
-              <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;color:${isUnl ? '#eef2f6' : '#64748b'}">
-                <span><span class="color-swatch" style="background:${a.color || a.trim || '#d9b872'}"></span>${a.name}</span>
-                <span>${isUnl ? (isAct ? '✓' : '') : '🔒'}</span>
-              </div>
-              <div style="font-size:10px;color:var(--text-sub);margin-top:4px;">${a.desc}</div>
-              ${!isUnl ? `<div style="font-size:10px;color:#fbbf24;margin-top:2px;">获取 T${a.tier}+ 装备自动解锁</div>` : ''}
+            <div class="wardrobe-tile ${isAct ? 'active' : ''}" data-wcat="${catKey}" data-wid="${a.id}" title="${a.name}：${a.desc}">
+              ${iconHtml}
+              <span class="wt-lbl">${a.name.slice(0, 4)}</span>
             </div>
           `;
         }).join('');
-        return `<div class="wardrobe-section"><div style="font-size:13px;font-weight:700;color:var(--gold-bright);">${title}（${unlocked.length}/${list.length}）</div><div class="wardrobe-grid">${autoCard}${cards}</div></div>`;
+
+        return `
+          <div class="wardrobe-section">
+            <div class="wardrobe-cat-head">
+              <span style="font-weight:700;color:#eef2f6;">${title}</span>
+              <span style="color:var(--gold-bright);font-size:12px;">${curName}</span>
+            </div>
+            <div class="wardrobe-tile-grid">${autoTile}${tiles}</div>
+          </div>
+        `;
       };
 
-      this.modalBodyEl.innerHTML = renderCat('weapon', '⚔ 传奇神兵建模') + renderCat('armor', '🛡 战甲披风与流光羽翼') + renderCat('helmet', '♛ 头冠与悬浮声痕神环');
-      this.modalBodyEl.querySelectorAll('.wardrobe-card').forEach(el => {
-        if (!el.classList.contains('locked')) el.addEventListener('click', () => e.setTransmog(el.dataset.wcat, el.dataset.wid));
+      this.modalBodyEl.innerHTML = `
+        <div class="wardrobe-stage">
+          <canvas id="wardrobePreviewCanvas" width="220" height="176"></canvas>
+          <div class="wardrobe-stage-caption">当前预览：${cls.name} · ${app.weapon.name} / ${app.armor.name}</div>
+        </div>
+        <div class="wardrobe-presets">
+          <div style="font-size:12px;color:var(--gold);margin-bottom:6px;">试穿套装</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+            ${presetsHtml}
+            <button class="ww-btn sm active" id="btnWardrobeAllAuto">全部跟随装备</button>
+            <button class="ww-btn sm gold" id="btnWardrobeRandom">随机外观</button>
+          </div>
+          <div style="font-size:11px;color:var(--text-sub);">全部外观开放自由幻化。选择「随」实时显示穿戴装备外观，发色与披风可自由混搭。</div>
+        </div>
+        ${renderCat('weapon', '武器', 'weapon')}
+        ${renderCat('armor', '铠甲 / 礼服', 'armor')}
+        ${renderCat('helmet', '头饰 / 神环', 'helmet')}
+        ${renderCat('cape', '披风 / 围巾 / 光翼', 'cape')}
+        ${renderCat('hair', '发色', 'hair')}
+      `;
+
+      // 绘制大号 3.2x 锐利 32-bit 纸娃娃预览（带脚底阴影与地面砖饰）
+      const cv = document.getElementById('wardrobePreviewCanvas');
+      if (cv && global.PIXEL_ART && global.PIXEL_ART.getHeroSprite) {
+        const cctx = cv.getContext('2d');
+        cctx.clearRect(0, 0, cv.width, cv.height);
+        cctx.fillStyle = '#131d2d';
+        cctx.fillRect(0, 0, cv.width, cv.height);
+        cctx.fillStyle = 'rgba(0,0,0,0.42)';
+        cctx.fillRect(62, 148, 96, 12);
+        const sp = global.PIXEL_ART.getHeroSprite({
+          classId: e.player.classId,
+          armorId: app.armor ? app.armor.id : 'novice',
+          weaponId: app.weapon ? app.weapon.id : 'iron',
+          helmetId: app.helmet ? app.helmet.id : 'none',
+          capeId: app.capeId || 'auto',
+          hairStyle: app.hairStyle || 'default',
+          frame: 0,
+          attack: false,
+          sniperMode: false,
+          facing: 1,
+        });
+        if (sp && !sp._headless) {
+          cctx.imageSmoothingEnabled = false;
+          const sc = 3;
+          const dw = sp.width * sc, dh = sp.height * sc;
+          cctx.drawImage(sp, Math.round((cv.width - dw) * 0.5), Math.round(cv.height - dh - 8), dw, dh);
+        }
+      }
+
+      this.modalBodyEl.querySelectorAll('.wardrobe-tile').forEach(el => {
+        el.addEventListener('click', () => e.setTransmog(el.dataset.wcat, el.dataset.wid));
+      });
+      this.modalBodyEl.querySelectorAll('[data-wpreset]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const pr = (D.APPEARANCES.presets || []).find(x => x.id === btn.dataset.wpreset);
+          if (pr) e.applyTransmogPreset(pr);
+        });
+      });
+      const allAutoBtn = document.getElementById('btnWardrobeAllAuto');
+      if (allAutoBtn) allAutoBtn.addEventListener('click', () => e.applyTransmogPreset({ weapon: 'auto', armor: 'auto', helmet: 'auto', cape: 'auto', hair: 'default' }));
+      const rndBtn = document.getElementById('btnWardrobeRandom');
+      if (rndBtn) rndBtn.addEventListener('click', () => {
+        const pick = arr => arr[Math.floor(Math.random() * arr.length)].id;
+        e.applyTransmogPreset({
+          weapon: pick(D.APPEARANCES.weapon),
+          armor:  pick(D.APPEARANCES.armor),
+          helmet: pick(D.APPEARANCES.helmet),
+          cape:   pick(D.APPEARANCES.cape),
+          hair:   pick(D.APPEARANCES.hair),
+        });
       });
     }
 

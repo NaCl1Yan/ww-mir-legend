@@ -2,22 +2,22 @@
    鸣潮·传奇：苍雷霸业 v3.1 — 全平台自适应高定 UI（PC宽屏 / 平板 / 手机竖屏 / 横屏）
    ============================================================ */
 :root {
-  --bg-void: #080b10;
-  --panel-bg: rgba(12, 16, 24, 0.88);
-  --panel-solid: #101520;
-  --gold: #d9b872;
-  --gold-bright: #f5d78e;
+  --bg-void: #0c131e;
+  --panel-bg: rgba(15, 23, 36, 0.93);
+  --panel-solid: #101826;
+  --gold: #c8a86b;
+  --gold-bright: #ecd29b;
   --teal: #5eead4;
   --cyan: #38bdf8;
-  --crimson: #f43f5e;
+  --crimson: #cf3d47;
   --green: #4ade80;
-  --border-gold: rgba(217, 184, 114, 0.36);
-  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-gold: rgba(200, 168, 107, 0.52);
+  --border-subtle: rgba(148, 163, 184, 0.16);
   --text-main: #eef2f6;
   --text-sub: #94a3b8;
   --text-dim: #64748b;
-  --cut: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
-  --cut-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  --cut: none;
+  --cut-sm: none;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -50,11 +50,11 @@ html, body {
 
 .ww-panel {
   background: var(--panel-bg);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--border-gold);
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(245, 215, 142, 0.14);
-  clip-path: var(--cut);
+  border-radius: 3px;
+  box-shadow: 0 6px 22px rgba(4, 8, 15, 0.65), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
 }
 
 /* ==================== 顶部左上：角色状态 ==================== */
@@ -97,12 +97,12 @@ html, body {
   padding: 1px 6px; clip-path: var(--cut-sm); white-space: nowrap;
 }
 
-.bar-wrap { position: relative; height: 13px; background: rgba(255, 255, 255, 0.08); margin-bottom: 4px; overflow: hidden; border-radius: 2px; }
-.exp-bar-wrap { height: 6px; margin-bottom: 3px; }
+.bar-wrap { position: relative; height: 13px; background: rgba(7, 11, 18, 0.85); border: 1px solid rgba(148, 163, 184, 0.18); margin-bottom: 4px; overflow: hidden; border-radius: 2px; }
+.exp-bar-wrap { height: 5px; margin-bottom: 3px; }
 .bar-fill { height: 100%; transition: width 0.14s ease; }
-.bar-hp  { background: linear-gradient(90deg, #dc2626, #f43f5e, #fb7185); }
-.bar-mp  { background: linear-gradient(90deg, #0284c7, #38bdf8, #5eead4); }
-.bar-exp { background: linear-gradient(90deg, #b45309, #d9b872, #fde68a); }
+.bar-hp  { background: linear-gradient(180deg, #dc4c56, #b82f3a); }
+.bar-mp  { background: linear-gradient(180deg, #3c86d6, #245fa0); }
+.bar-exp { background: linear-gradient(90deg, #b88c3e, #e4c579); }
 .bar-text {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   font-size: 10px; font-weight: 600; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92);
@@ -160,24 +160,24 @@ html, body {
 
 /* ==================== 按钮系统 ==================== */
 .ww-btn {
-  background: rgba(16, 22, 34, 0.90);
+  background: #141e2e;
   color: var(--text-main);
-  border: 1px solid var(--border-gold);
+  border: 1px solid rgba(200, 168, 107, 0.42);
+  border-radius: 3px;
   padding: 6px 10px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  clip-path: var(--cut-sm);
-  transition: all 0.15s ease;
+  transition: all 0.14s ease;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   white-space: nowrap;
 }
-.ww-btn:hover { background: rgba(217, 184, 114, 0.22); border-color: var(--gold-bright); color: #fff; }
-.ww-btn.active { background: linear-gradient(135deg, rgba(94, 234, 212, 0.25), rgba(56, 189, 248, 0.25)); border-color: var(--teal); color: var(--teal); box-shadow: 0 0 12px rgba(94, 234, 212, 0.25); }
-.ww-btn.gold { background: linear-gradient(135deg, rgba(217, 184, 114, 0.30), rgba(180, 128, 45, 0.28)); border-color: var(--gold-bright); color: var(--gold-bright); }
-.ww-btn.danger { border-color: rgba(244, 63, 94, 0.55); color: #fda4af; }
+.ww-btn:hover { background: #1e2d45; border-color: var(--gold-bright); color: #fff; }
+.ww-btn.active { background: #183440; border-color: var(--teal); color: var(--teal); box-shadow: inset 0 0 8px rgba(94, 234, 212, 0.18); }
+.ww-btn.gold { background: #2c2418; border-color: var(--gold-bright); color: var(--gold-bright); }
+.ww-btn.danger { background: #2c151c; border-color: rgba(225, 29, 72, 0.65); color: #fda4af; }
 .ww-btn.sm { padding: 4px 8px; font-size: 11px; }
 
 /* ==================== 桌面端左下战斗日志 ==================== */
@@ -726,4 +726,115 @@ input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--teal); c
 @media (max-width: 720px) {
   .class-pick-grid { grid-template-columns: 1fr; }
   .class-pick-art { max-height: 250px; }
+}
+
+/* ==================== 32-bit 像素图标、头像与落霞式「幻化」预览面板 ==================== */
+.px-ico, .px-avatar, #wardrobePreviewCanvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+.px-ico {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+.hero-avatar-wrap {
+  border-radius: 3px;
+  border-color: var(--gold);
+  background: #131d2d;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+.equip-hero-showcase img.px-avatar {
+  background: #131d2d;
+  border: 1px solid var(--gold);
+  border-radius: 3px;
+}
+
+.wardrobe-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 10px 8px;
+  margin-bottom: 12px;
+  background: linear-gradient(180deg, #162234 0%, #0f1724 100%);
+  border: 1px solid rgba(200, 168, 107, 0.35);
+  border-radius: 3px;
+}
+#wardrobePreviewCanvas {
+  border: 1px solid rgba(200, 168, 107, 0.25);
+  border-radius: 2px;
+  background: #131d2d;
+}
+.wardrobe-stage-caption {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--gold-bright);
+  letter-spacing: 0.4px;
+}
+.wardrobe-presets {
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: rgba(15, 23, 36, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 3px;
+}
+.wardrobe-cat-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 7px;
+  font-size: 13px;
+}
+.wardrobe-tile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 8px;
+}
+.wardrobe-tile {
+  aspect-ratio: 1 / 1;
+  min-height: 62px;
+  background: #111a28;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s, transform 0.12s;
+  padding: 4px 2px;
+}
+.wardrobe-tile:hover {
+  border-color: var(--gold);
+  background: #182538;
+  transform: translateY(-1px);
+}
+.wardrobe-tile.active {
+  border: 1.5px solid var(--gold-bright);
+  background: #272219;
+  box-shadow: inset 0 0 10px rgba(236, 210, 155, 0.18);
+}
+.wardrobe-tile .wt-auto {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--gold-bright);
+}
+.wardrobe-tile .wt-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 2px;
+  border: 1.5px solid #0a0e17;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.28);
+}
+.wardrobe-tile .wt-lbl {
+  font-size: 10px;
+  color: #cbd5e1;
+  line-height: 1.1;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
