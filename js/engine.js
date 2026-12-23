@@ -1,6 +1,6 @@
 // ============================================================
-// 鸣潮·传奇：苍雷霸业 v3.0 — 暗黑4深度重构核心引擎
-// （声痕能量循环 / 12主动技自由装配+二选一机制分支 / 三层怪群生态 / 等级差压制 / Boss专属暗金保底）
+// 鸣潮·传奇：苍雷霸业 v4.0 — 暗黑4 2.0+ 数据驱动核心引擎
+// （动态技能标签与转嫁 / 乘区收口+压制+强固 / 幸运一击与ICD护栏 / 平滑护甲曲线 / Boss共振失谐条 / 职业专精双向取舍）
 // ============================================================
 (function (global) {
   'use strict';
@@ -8,7 +8,10 @@
   const D = global.GAME_DATA;
   const SFX = global.SoundEngine;
   const SAVE_KEY = 'ww_mir_legend_save_v1';
-  const BACKUP_KEY = 'ww_mir_legend_save_v2_backup';
+  const SLOTS_STORE_KEY = 'ww_mir_legend_slots_v1';
+  const BACKUP_KEY = 'ww_mir_legend_save_v3_backup';
+  const CURRENT_SAVE_VERSION = 4;
+  const MAX_CHAR_SLOTS = 4;
 
   let uidCounter = 1;
   function nextId(prefix = 'id') {
@@ -44,7 +47,8 @@
 
   class GameEngine {
     constructor() {
-      this.resetState();
+      this.activeSlotId = null;
+      this.resetState('rover_thunder');
       this.onEvent = null;
     }
 
@@ -52,13 +56,85 @@
       if (typeof this.onEvent === 'function') this.onEvent(type, payload);
     }
 
-    resetState() {
+    getClassConfig(classId = null) {
+      const cid = classId || (this.player && this.player.classId) || 'rover_thunder';
+      return D.CLASS_MAP[cid] || D.CLASS_MAP.rover_thunder;
+    }
+    isCarlotta() {
+      return !!(this.player && this.player.classId === 'carlotta');
+    }
+    getClassSkills(classId = null) {
+      const cid = classId || (this.player && this.player.classId) || 'rover_thunder';
+      return D.ACTIVE_SKILLS.filter(s => (s.classId || 'rover_thunder') === cid);
+    }
+    getClassKeystones(classId = null) {
+      const cid = classId || (this.player && this.player.classId) || 'rover_thunder';
+      return D.KEYSTONES.filter(k => (k.classId || 'rover_thunder') === cid);
+    }
+    getClassAspects(classId = null, mode = 'all') {
+      const cid = classId || (this.player && this.player.classId) || 'rover_thunder';
+      if (mode === 'class') return D.ASPECTS.filter(a => (a.classId || 'rover_thunder') === cid);
+      if (mode === 'universal') return D.ASPECTS.filter(a => a.classId === 'all');
+      return D.ASPECTS.filter(a => (a.classId || 'rover_thunder') === cid || a.classId === 'all');
+    }
+    getMaxCrystals() {
+      return this.getSignatureUniqueVal('uniq_silver_cuff') > 0 ? 8 : 6;
+    }
+    getDefaultBasicSkillId(classId = null) {
+      const cls = this.getClassConfig(classId);
+      return (cls && cls.defaultSkill) || 'basic_slash';
+    }
+    getMaxEnergy() {
+      return (this.stats && this.stats.maxEnergy) || 100;
+    }
+    createDefaultSecondaryResources() {
+      return {
+        crystals: 0,
+        substance: 0,
+        finaleReady: false,
+        gunDanceShots: 0,
+        gunDanceMax: 4,
+        gunDanceTimer: 0,
+        gunDanceShotCd: 0,
+        gunDanceEmpowered: false,
+        freeDazzleTimer: 0,
+        airborneTimer: 0,
+        crystalSpentForPrism: 0,
+        ballisticCount: 0,
+        eleganceStacks: 0,
+        eleganceTimer: 0,
+        mobilityGraceTimer: 0,
+        waltzArtificeCharges: 0,
+        deathDanceBuffTimer: 0,
+        markedMobId: null,
+        markedTimer: 0,
+        markedCritCount: 0,
+        bulletChainBuffTimer: 0,
+        disobedienceStacks: 0,
+        disobedienceTimer: 0,
+        expectantStacks: 0,
+        accelTimer: 0,
+        mightTimer: 0,
+        ghostTimer: 0,
+        standStillTime: 0,
+        innerCalmGrace: 0,
+        overlordStacks: 0,
+        bloodPlateCd: 5.0,
+        glacioMarkTick: 0,
+      };
+    }
+
+    resetState(classId = 'rover_thunder', customName = null) {
+      const cls = D.CLASS_MAP[classId] || D.CLASS_MAP.rover_thunder;
+      const defaultSkill = cls.defaultSkill || 'basic_slash';
       this.time = 0;
       this.screenShake = 0;
       this.hitStop = 0;
+      this.ultCutin = null;
 
       this.player = {
-        name: '漂泊战神',
+        classId: cls.id,
+        name: (customName && String(customName).trim()) ? String(customName).trim().slice(0, 12) : cls.name,
         lv: 1,
         exp: 0,
         gold: 300,
@@ -69,7 +145,13 @@
         vy: 0,
         facing: 0,
         hp: 260,
-        energy: 40, // 声痕能量 (0~100)
+        energy: 40, // 主资源（漂泊战神=声痕能量 / 珂莱塔=声痕弹药）
+        fortify: 0, // D4 强固值 (0~maxHp，>=当前生命激活 15% 独立减伤与压制增益)
+        fortifyDecayDelay: 0,
+        dragonAegisCd: 0,
+        secondaryResources: this.createDefaultSecondaryResources(),
+        stance: null,
+        icds: {},
         shield: 0,
         shieldCd: 0,
         reviveCd: 0,
@@ -101,7 +183,7 @@
         kills: 0,
         eliteKills: 0,
         bossKills: 0,
-        bossPity: 0, // Boss 暗金隐形保底计数
+        bossPity: 0,
         skillCds: {},
       };
 
@@ -118,18 +200,19 @@
         this.slotEnhance[s.key] = { lv: 0, blessing: 0 };
       });
 
-      // 暗黑4 主动技能树（Lv.1 默认解锁【裂空斩】并装备在 1 号槽位，再额外给 1 点初始自由技能点）
+      // 暗黑4 主动技能树（Lv.1 默认解锁职业基础技并装入 1 号槽位，再额外给 1 点自由技能点）
       this.skillRanks = {};
-      this.skillBranches = {}; // skillId -> 'A' | 'B' | null (消耗1点解锁，之后可免费切A/B)
+      this.skillBranches = {};
       D.ACTIVE_SKILLS.forEach(s => {
         this.skillRanks[s.id] = 0;
         this.skillBranches[s.id] = null;
       });
-      this.skillRanks.basic_slash = 1;
-      this.keystone = null; // 第6层终极关键被动（三选一）
+      this.skillRanks[defaultSkill] = 1;
+      this.keystone = null;
+      this.classSpecs = { 1: null, 2: null, 3: null };
 
       // 5 格自由组合主动技能栏
-      this.hotbar = ['basic_slash', null, null, null, null];
+      this.hotbar = [defaultSkill, null, null, null, null];
 
       // 暗金威能法典
       this.codex = {};
@@ -170,20 +253,25 @@
       this.afterimages = [];
       this.ambientParticles = [];
       this.clones = [];
-      this.groundZones = [];  // 熔岩火海 / 万刃剑阵 / 声痕黑洞
+      this.prisms = [];       // 珂莱塔冰晶棱镜（驻场 / 晶心裙公转）
+      this.groundZones = [];  // 熔岩火海 / 万刃剑阵 / 声痕黑洞 / 镜箔剧场 / 滞空霜爆雷区 / 万镜崩塌
       this.hazards = [];      // 精英怪熔火自爆 / 冰冻脉冲 / 雷暴预警
-      this.projectiles = [];  // 穿透飞剑 / 陨石等飞行特效实体
-      this.pendingAftershocks = []; // 开天余震延迟队列
+      this.projectiles = [];  // 穿透飞剑 / 珂莱塔实弹与冰晶散弹
+      this.pendingAftershocks = []; // 开天余震 / 璀璨回响 / 优雅谢幕雷延迟队列
       this.logs = [];
       this.announcements = [];
 
-      // 苍雷青龙（仅当装配【唤灵·苍雷青龙】或激活双龙威能时出战！）
-      this.dragon = { active: false, x: this.player.x - 55, y: this.player.y - 35, angle: 0, atkCd: 0, trail: [] };
-      this.dragon2 = { active: false, x: this.player.x + 55, y: this.player.y - 35, angle: 0, atkCd: 0, trail: [] };
+      // 苍雷青龙（仅漂泊战神装配且未献祭时出战）
+      this.dragon = { active: false, x: this.player.x - 55, y: this.player.y - 35, angle: 0, atkCd: 0, hitCount: 0, trail: [] };
+      this.dragon2 = { active: false, x: this.player.x + 55, y: this.player.y - 35, angle: 0, atkCd: 0, hitCount: 0, trail: [] };
 
       this.recalcStats(true);
       this.enterMap(this.currentMapId, true);
-      this.addLog('欢迎来到《鸣潮·传奇》v3.0 暗黑重构版！升级在技能树解锁 12 大技能并自由配招，暗金装备仅由红名领主稀有掉落！', '#e6b35a');
+      if (cls.id === 'carlotta') {
+        this.addLog('✦ 莫塔里二小姐【珂莱塔】入场！双枪装填【可塑晶质】→ 倾泻转【灵萃】→ 激活【终幕】轰出【新浪潮时代·致死以终】！', '#38bdf8');
+      } else {
+        this.addLog('欢迎来到《鸣潮·传奇》v4.0 多职业版！已接入技能标签转嫁、幸运一击、强固压制、Boss 共振失谐条与职业专精！', '#e6b35a');
+      }
     }
 
     // ========================================================
@@ -223,7 +311,7 @@
 
     getSpentSkillPoints() {
       let sum = 0;
-      for (const s of D.ACTIVE_SKILLS) {
+      for (const s of this.getClassSkills()) {
         sum += this.getSkillRank(s.id);
         if (this.getSkillBranch(s.id)) sum += 1;
       }
@@ -237,7 +325,7 @@
 
     getTierSpentBefore(tier) {
       let sum = 0;
-      for (const s of D.ACTIVE_SKILLS) {
+      for (const s of this.getClassSkills()) {
         if (s.tier < tier) {
           sum += this.getSkillRank(s.id);
           if (this.getSkillBranch(s.id)) sum += 1;
@@ -352,24 +440,176 @@
     }
 
     resetSkillTree() {
+      const defBasic = this.getDefaultBasicSkillId();
+      const defSk = D.ACTIVE_SKILL_MAP[defBasic];
       D.ACTIVE_SKILLS.forEach(s => {
         this.skillRanks[s.id] = 0;
         this.skillBranches[s.id] = null;
       });
-      this.skillRanks.basic_slash = 1;
+      this.skillRanks[defBasic] = 1;
       this.keystone = null;
-      this.hotbar = ['basic_slash', null, null, null, null];
+      this.hotbar = [defBasic, null, null, null, null];
       this.recalcStats(false);
       SFX.playPickup();
-      this.addLog('✦ 已免费重置全部技能点，保留基础技【裂空斩】！', '#fbbf24');
+      this.addLog(`✦ 已免费重置全部技能点，保留基础技【${defSk ? defSk.name : defBasic}】！`, '#fbbf24');
       this.emit('skillTreeChanged');
       return true;
+    }
+
+    // ========================================================
+    // D4 2.0+ 底层通用机制：ICD / 职业专精 / 动态标签转嫁 / 幸运一击 / 护甲曲线 / 强固 / Boss 踉跄条
+    // ========================================================
+    isIcdReady(key) {
+      return !this.player.icds || (this.player.icds[key] || 0) <= 0;
+    }
+    setIcd(key, sec) {
+      if (!this.player.icds) this.player.icds = {};
+      this.player.icds[key] = Math.max(0, sec);
+    }
+
+    getClassSpec(tier) {
+      return (this.classSpecs && this.classSpecs[tier]) || null;
+    }
+    isSpecSacrificed() {
+      if (!this.classSpecs) return false;
+      return this.classSpecs[1] === 'B' || this.classSpecs[2] === 'B' || this.classSpecs[3] === 'B';
+    }
+    isDragonSacrificed() {
+      return this.isSpecSacrificed();
+    }
+    selectClassSpec(tier, route) {
+      const cls = this.getClassConfig();
+      const tiers = (cls && cls.specSystem && cls.specSystem.tiers) || D.DRAGON_SPECS;
+      const cfg = tiers && tiers.find(x => x.tier === tier);
+      if (!cfg || (route !== 'A' && route !== 'B')) return false;
+      if (this.player.lv < cfg.reqLv) {
+        this.addLog(`【${cfg.name}】需要角色达到 Lv.${cfg.reqLv} 解锁！`, '#f87171');
+        return false;
+      }
+      this.classSpecs[tier] = this.classSpecs[tier] === route ? null : route;
+      this.recalcStats(false);
+      SFX.playEnhance(true);
+      const chosen = this.classSpecs[tier] ? cfg[this.classSpecs[tier]] : null;
+      const sysName = (cls && cls.specSystem && cls.specSystem.name) || '职业专精';
+      this.addLog(
+        chosen ? `✦ ${sysName}切换：【${cfg.name}】→「${chosen.name}」！` : `✦ 已取消【${cfg.name}】专精配置。`,
+        chosen ? chosen.color : '#94a3b8'
+      );
+      this.emit('skillTreeChanged');
+      return true;
+    }
+
+    // 动态解析技能当前有效标签（基础标签 + 威能/暗金标签转嫁 + 未来形态标签规则）
+    getEffectiveSkillTags(skillId) {
+      const sk = D.ACTIVE_SKILL_MAP[skillId];
+      const tags = new Set(sk && Array.isArray(sk.tags) ? sk.tags : []);
+      if (this.activeTagInjections && this.activeTagInjections.length > 0) {
+        for (const inj of this.activeTagInjections) {
+          if (inj.whenHasAnyTag.some(t => tags.has(t))) {
+            inj.addTags.forEach(t => tags.add(t));
+          }
+        }
+      }
+      return tags;
+    }
+
+    // D4 幸运一击归一化判定（派生伤害 isProc 强制为 false，根绝无限套娃）
+    rollLuckyHit(skillId, procRate, isProc = false) {
+      if (isProc || procRate <= 0) return false;
+      const sk = skillId ? D.ACTIVE_SKILL_MAP[skillId] : null;
+      const baseLhc = sk && Number.isFinite(sk.lhc) ? sk.lhc : 0.35;
+      if (baseLhc <= 0) return false;
+      const bonus = (this.stats && this.stats.luckyHit) || 0;
+      const effLhc = Math.min(1, baseLhc * (1 + bonus));
+      return Math.random() < (effLhc * procRate);
+    }
+
+    // D4 S11 平滑渐近护甲减伤曲线（按本项目 1~100 级防御量级精准校准，消除破防悬崖）
+    calcArmorMitigation(def, refLv, ignoreDefPct = 0) {
+      const effDef = Math.max(0, (def || 0) * (1 - clamp(ignoreDefPct || 0, 0, 0.75)));
+      const K = 24 + 5.5 * Math.pow(Math.max(1, refLv || 1), 1.35);
+      return K / (K + effDef);
+    }
+
+    // D4 威能槽位倍率（双手 200% / 项链 150% / 暗金固定 100%）
+    getSlotAspectMultiplier(slotKey, isTwoHanded = false, isUnique = true) {
+      if (isUnique) return 1.0;
+      if (slotKey === 'weapon' && isTwoHanded) return 2.0;
+      if (slotKey === 'neck') return 1.5;
+      return 1.0;
+    }
+
+    gainFortify(amount) {
+      if (!amount || amount <= 0 || !this.stats) return;
+      const p = this.player;
+      p.fortify = Math.min(this.stats.maxHp, (p.fortify || 0) + Math.round(amount));
+      p.fortifyDecayDelay = 4.0;
+    }
+    isFortified() {
+      const p = this.player;
+      return (p.fortify || 0) > 0 && p.fortify >= p.hp;
+    }
+
+    // 统一控场与 Boss 共振失谐（踉跄条 Stagger）接口
+    applyControlOrStagger(mob, ccType, dur, staggerAmount = 12) {
+      if (!mob || mob.hp <= 0) return;
+      if (mob.isBoss) {
+        if ((mob.staggerBrokenTimer || 0) > 0) return; // 倒地期间不再重复累积
+        mob.maxStagger = mob.maxStagger || 100;
+        const paraBand = this.getSignatureUniqueVal('uniq_paralyze_band');
+        const effStagger = paraBand > 0 ? Math.round(staggerAmount * (1 + paraBand / 100)) : staggerAmount;
+        mob.stagger = Math.min(mob.maxStagger, (mob.stagger || 0) + effStagger);
+        // 通用威能【暗影回响】：控场/推踉跄回主资源（ICD 0.5s）
+        const umbralVal = this.getAspectVal('u_asp_umbral');
+        if (umbralVal > 0 && this.isIcdReady('u_umbral')) {
+          this.setIcd('u_umbral', 0.5);
+          this.gainEnergy(umbralVal);
+        }
+        if (mob.stagger >= mob.maxStagger) {
+          mob.stagger = 0;
+          mob.staggerBrokenTimer = 5.0;
+          mob.casting = null; // 立即打断 Boss 蓄力红圈！
+          this.applyVulnerable(mob, 5.0);
+          this.screenShake = Math.max(this.screenShake, 10);
+          this.spawnEffect('blink_nova', mob.x, mob.y, { radius: mob.radius + 75, color: '#fbbf24' });
+          this.spawnFloatText(mob.x, mob.y - mob.radius - 32, '⚡ 共振失谐! 破防倒地 5s!', '#fbbf24', 17, true);
+          this.addLog(`✦ 击破红名领主【${mob.name}】共振失谐条！Boss 陷入 5 秒破防倒地（易伤 +30%[x] 承伤）！`, '#fbbf24');
+          // 漂泊战神【沙城太古麻痹神戒】：破韧瞬间回满能量并刷新开天斩 CD！
+          if (paraBand > 0) {
+            this.player.energy = this.getMaxEnergy();
+            this.player.skillCds.ult_kaitian = 0;
+            this.spawnFloatText(this.player.x, this.player.y - 54, '✦ 太古麻痹·满能刷开天!', '#5eead4', 14, true);
+          }
+          // 珂莱塔破韧联动：变彩定格威能刷全非终极 CD / 碎镜万华重置示我璀璨与剧场 CD
+          if (this.isCarlotta()) {
+            if (this.getAspectVal('c_asp_dispersion_lock') > 0) this.reduceNonUltimateCooldowns(99);
+            if (this.keystone === 'c_key_kaleido') {
+              this.player.skillCds.c_core_dazzle = 0;
+              this.player.skillCds.c_mast_theater = 0;
+              this.spawnFloatText(this.player.x, this.player.y - 52, '💠 碎镜万华·刷新CD!', '#38bdf8', 13, true);
+            }
+          }
+        }
+        return;
+      }
+      const umbralVal = this.getAspectVal('u_asp_umbral');
+      if (umbralVal > 0 && this.isIcdReady('u_umbral')) {
+        this.setIcd('u_umbral', 0.5);
+        this.gainEnergy(umbralVal);
+      }
+      if (ccType === 'freeze' || ccType === 'dispersion') {
+        mob.freezeTimer = Math.max(mob.freezeTimer || 0, dur);
+        if (ccType === 'dispersion') mob.dispersionTimer = Math.max(mob.dispersionTimer || 0, dur);
+      } else {
+        mob.stunTimer = Math.max(mob.stunTimer || 0, dur);
+      }
     }
 
     // ========================================================
     // 暗金威能法典、特戒与外观幻化
     // ========================================================
     getAspectVal(aspectId) { return (this.activeAspects && this.activeAspects[aspectId]) || 0; }
+    getSignatureUniqueVal(uniqId) { return (this.activeSignatureUniques && this.activeSignatureUniques[uniqId]) || 0; }
     hasSpecialEffect(effId) { return !!(this.activeSpecials && this.activeSpecials[effId]); }
 
     unlockAppearance(category, id) {
@@ -472,26 +712,37 @@
       const p = this.player;
       const lv = p.lv;
 
+      const baseHpAtLv = 210 + lv * 38 + Math.floor(Math.pow(lv, 1.38) * 4.8);
       let baseAtk = 14 + lv * 4.5 + Math.floor(Math.pow(lv, 1.28) * 0.85);
       let baseDef = 6  + lv * 2.2 + Math.floor(Math.pow(lv, 1.22) * 0.45);
-      let baseHp  = 210 + lv * 38 + Math.floor(Math.pow(lv, 1.38) * 4.8);
+      let baseHp  = baseHpAtLv;
 
       let atkPct = 0, defPct = 0, hpPct = 0;
       let cutDmg = 4 + lv;
       let lifesteal = 0.025;
       let critRate = 0.06;
-      let critDmg = 1.55;
-      let atkSpd = 0;
-      let cdr = 0;
+      let critDmg = 1.50; // D4 2.0 固定基础暴击 1.50x，额外暴伤词条汇总入大加算池 [+]
+      let bonusCritDmgAdditive = 0.05;
+      let atkSpdCap1 = 0; // Cap 1：装备/套装/共鸣（上限 +100%）
+      let atkSpdCap2 = 0; // Cap 2：机制/Buff/职业专精（上限 +100%）
+      let cdrFactor = 1.0; // D4 乘算冷却缩减因子 1 - Π(1 - cdr_i)
       let skillDmg = 0;
       let statusDmg = 0;
       let energyGain = 0;
+      let resourceCostRed = 0;
+      let maxEnergyFlat = 0;
+      let drFactor = 1.0;
+      let moveSpdBonus = 0;
+      let luckyHit = 0;
+      let overpowerDmg = 0;
       let dragonPct = 0;
       let bossDmgPct = 0;
 
       const setCounts = {};
       const activeAspects = {};
+      const activeSignatureUniques = {};
       const activeSpecials = {};
+      const activeTagInjections = [];
       let minEnh = 15, totalEnh = 0;
 
       D.SLOTS.forEach(slot => {
@@ -519,11 +770,19 @@
               if (af.key === 'cutDmg') cutDmg += af.val;
               else if (af.key === 'lifesteal') lifesteal += af.val;
               else if (af.key === 'critRate') critRate += af.val;
-              else if (af.key === 'critDmg') critDmg += af.val;
-              else if (af.key === 'atkSpd') atkSpd += af.val;
-              else if (af.key === 'cdr') cdr += af.val;
+              else if (af.key === 'critDmg') { critDmg += af.val; bonusCritDmgAdditive += af.val; }
+              else if (af.key === 'atkSpd') atkSpdCap1 += af.val;
+              else if (af.key === 'cdr') cdrFactor *= (1 - clamp(af.val, 0, 0.35));
               else if (af.key === 'statusDmg') statusDmg += af.val;
+              else if (af.key === 'skillDmg') skillDmg += af.val;
+              else if (af.key === 'bossDmgPct') bossDmgPct += af.val;
               else if (af.key === 'energyGain') energyGain += af.val;
+              else if (af.key === 'resourceCostRed') resourceCostRed += af.val;
+              else if (af.key === 'maxEnergyFlat') maxEnergyFlat += af.val;
+              else if (af.key === 'drPct') drFactor *= (1 - clamp(af.val, 0, 0.25));
+              else if (af.key === 'moveSpd') moveSpdBonus += af.val;
+              else if (af.key === 'luckyHit') luckyHit += af.val;
+              else if (af.key === 'overpowerDmg') overpowerDmg += af.val;
               else if (af.key === 'atkPct') atkPct += af.val;
               else if (af.key === 'hpPct') hpPct += af.val;
             });
@@ -534,6 +793,10 @@
             const aid = item.aspect.id;
             if (!activeAspects[aid] || item.aspect.val > activeAspects[aid]) activeAspects[aid] = item.aspect.val;
           }
+          if (item.rarity === 6 && item.uniqueEffect && D.SIGNATURE_UNIQUE_MAP && D.SIGNATURE_UNIQUE_MAP[item.uniqueEffect.id]) {
+            const uid = item.uniqueEffect.id;
+            if (!activeSignatureUniques[uid] || item.uniqueEffect.val > activeSignatureUniques[uid]) activeSignatureUniques[uid] = item.uniqueEffect.val;
+          }
           if (item.specialEffect) activeSpecials[item.specialEffect] = true;
           if (slot.key === 'weapon' || slot.key === 'armor' || slot.key === 'helmet') {
             this.unlockAppearance(slot.key, item.visualId || tierToVisual(slot.key, item.tier));
@@ -542,7 +805,21 @@
       });
 
       this.activeAspects = activeAspects;
+      this.activeSignatureUniques = activeSignatureUniques;
       this.activeSpecials = activeSpecials;
+      Object.keys(activeAspects).forEach(aid => {
+        const cfg = D.ASPECT_MAP[aid];
+        if (cfg && Array.isArray(cfg.tagInjections)) {
+          cfg.tagInjections.forEach(inj => activeTagInjections.push(inj));
+        }
+      });
+      Object.keys(activeSignatureUniques).forEach(uid => {
+        const cfg = D.SIGNATURE_UNIQUE_MAP[uid];
+        if (cfg && Array.isArray(cfg.tagInjections)) {
+          cfg.tagInjections.forEach(inj => activeTagInjections.push(inj));
+        }
+      });
+      this.activeTagInjections = activeTagInjections;
 
       const activeSets = [];
       Object.keys(setCounts).forEach(setId => {
@@ -559,12 +836,18 @@
             if (b.hpPct) hpPct += b.hpPct;
             if (b.lifesteal) lifesteal += b.lifesteal;
             if (b.critRate) critRate += b.critRate;
-            if (b.critDmg) critDmg += b.critDmg;
-            if (b.atkSpd) atkSpd += b.atkSpd;
-            if (b.cdr) cdr += b.cdr;
+            if (b.critDmg) { critDmg += b.critDmg; bonusCritDmgAdditive += b.critDmg; }
+            if (b.atkSpd) atkSpdCap1 += b.atkSpd;
+            if (b.cdr) cdrFactor *= (1 - clamp(b.cdr, 0, 0.35));
             if (b.skillDmg) skillDmg += b.skillDmg;
             if (b.statusDmg) statusDmg += b.statusDmg;
             if (b.energyGain) energyGain += b.energyGain;
+            if (b.resourceCostRed) resourceCostRed += b.resourceCostRed;
+            if (b.maxEnergyFlat) maxEnergyFlat += b.maxEnergyFlat;
+            if (b.drPct) drFactor *= (1 - clamp(b.drPct, 0, 0.30));
+            if (b.moveSpd) moveSpdBonus += b.moveSpd;
+            if (b.luckyHit) luckyHit += b.luckyHit;
+            if (b.overpowerDmg) overpowerDmg += b.overpowerDmg;
             if (b.dragonPct) dragonPct += b.dragonPct;
             if (b.bossDmgPct) bossDmgPct += b.bossDmgPct;
           }
@@ -581,31 +864,64 @@
           if (r.hpPct) hpPct += r.hpPct;
           if (r.lifesteal) lifesteal += r.lifesteal;
           if (r.critRate) critRate += r.critRate;
-          if (r.critDmg) critDmg += r.critDmg;
-          if (r.atkSpd) atkSpd += r.atkSpd;
-          if (r.cdr) cdr += r.cdr;
+          if (r.critDmg) { critDmg += r.critDmg; bonusCritDmgAdditive += r.critDmg; }
+          if (r.atkSpd) atkSpdCap1 += r.atkSpd;
+          if (r.cdr) cdrFactor *= (1 - clamp(r.cdr, 0, 0.35));
           if (r.skillDmg) skillDmg += r.skillDmg;
           if (r.statusDmg) statusDmg += r.statusDmg;
           if (r.energyGain) energyGain += r.energyGain;
         }
       });
 
-      // 实时动态战斗 Buff
-      if (p.sparkStacks > 0) atkSpd += p.sparkStacks * 0.08;
-      if (p.shoutBuffTimer > 0) atkPct += 0.25;
-      if (p.dragonBuffTimer > 0) { atkSpd += 0.22; atkPct += 0.14; }
-      if (p.overdriveTimer > 0) {
-        atkPct += 0.25;
-        atkSpd += this.getSkillBranch('ult_overdrive') === 'A' ? 0.45 : 0.25;
-      }
-      if (this.isPlayerInFieldBuff()) atkSpd += 0.30;
-      if (activeSpecials.bloodlust && this.stats && p.hp < this.stats.maxHp * 0.45) {
-        lifesteal *= 2; atkSpd += 0.20;
+      let maxEnergy = 100 + Math.round(maxEnergyFlat);
+      const sr = p.secondaryResources || {};
+
+      // 全职业通用威能动态 Buff（违抗铁壁/极速暴走/幽灵疾步）
+      const disVal = this.getAspectVal('u_asp_disobedience');
+      if (disVal > 0 && sr.disobedienceStacks > 0) defPct += sr.disobedienceStacks * (disVal / 100);
+      const accVal = this.getAspectVal('u_asp_accelerating');
+      if (accVal > 0 && sr.accelTimer > 0) atkSpdCap2 += accVal / 100;
+      const ghostVal = this.getAspectVal('u_asp_ghostwalker');
+      if (ghostVal > 0 && (sr.ghostTimer > 0 || p.unstoppableTimer > 0)) moveSpdBonus += ghostVal / 100;
+
+      // 职业专精面板加成（按职业分流：苍龙灵契 vs 莫塔里家族秘匣）
+      if (this.isCarlotta()) {
+        if (this.getClassSpec(1) === 'B') {
+          maxEnergy += 30;
+          luckyHit += 0.20;
+        }
+        if (this.isSpecSacrificed() && this.prisms && this.prisms.length > 0) {
+          this.prisms = [];
+        }
+        if (sr.eleganceStacks > 0) atkSpdCap2 += sr.eleganceStacks * 0.06;
+        if (sr.bulletChainBuffTimer > 0) atkSpdCap2 += 0.25;
+        if (this.keystone === 'c_key_elegance' && sr.mobilityGraceTimer > 0) atkSpdCap2 += 0.25;
+      } else {
+        if (this.getClassSpec(1) === 'B') critRate += 0.08;
+        if (this.getClassSpec(2) === 'B') {
+          cdrFactor *= (1 - 0.10);
+          atkSpdCap2 += 0.12;
+          luckyHit += 0.20;
+        }
       }
 
-      // 苍雷青龙显现逻辑：装配了【唤灵·苍雷青龙】才召唤主青龙；穿戴【双龙交响威能】额外召唤双龙！
-      const hasDragonSkill = this.hotbar.includes('mast_dragon') && this.getSkillRank('mast_dragon') > 0;
-      const hasTwinAspect = !!activeAspects.aspect_twin_dragon;
+      // 实时动态战斗 Buff（全部入攻速 Cap 2）
+      if (p.sparkStacks > 0) atkSpdCap2 += p.sparkStacks * 0.08;
+      if (p.shoutBuffTimer > 0) atkPct += 0.25;
+      if (p.dragonBuffTimer > 0) { atkSpdCap2 += 0.22; atkPct += 0.14; }
+      if (p.overdriveTimer > 0) {
+        atkPct += 0.25;
+        atkSpdCap2 += this.getSkillBranch('ult_overdrive') === 'A' ? 0.45 : 0.25;
+      }
+      if (this.isPlayerInFieldBuff()) atkSpdCap2 += 0.30;
+      if (activeSpecials.bloodlust && this.stats && p.hp < this.stats.maxHp * 0.45) {
+        lifesteal *= 2; atkSpdCap2 += 0.20;
+      }
+
+      // 苍雷青龙显现逻辑：仅漂泊战神未献祭且装配【唤灵·苍雷青龙】或穿戴【双龙交响威能】才召唤！
+      const sacrificed = this.isDragonSacrificed();
+      const hasDragonSkill = !this.isCarlotta() && !sacrificed && this.hotbar.includes('mast_dragon') && this.getSkillRank('mast_dragon') > 0;
+      const hasTwinAspect = !this.isCarlotta() && !sacrificed && !!activeAspects.aspect_twin_dragon;
       if (this.dragon) {
         const want1 = hasDragonSkill || hasTwinAspect;
         if (want1 && !this.dragon.active) { this.dragon.active = true; this.dragon.x = p.x - 56; this.dragon.y = p.y - 36; this.dragon.trail = []; }
@@ -622,27 +938,43 @@
       const finalMaxHp = Math.round(baseHp * (1 + hpPct));
       critRate = clamp(critRate, 0.05, 0.90);
       lifesteal = clamp(lifesteal, 0.015, 0.45);
-      atkSpd = clamp(atkSpd, 0, 2.2);
-      cdr = clamp(cdr, 0, 0.50);
+      atkSpdCap1 = clamp(atkSpdCap1, 0, 1.0);
+      atkSpdCap2 = clamp(atkSpdCap2, 0, 1.0);
+      const atkSpd = atkSpdCap1 + atkSpdCap2; // D4 双上限总计最高 +200%
+      const cdr = clamp(1 - cdrFactor, 0, 0.60);
+      luckyHit = clamp(luckyHit, 0, 1.50);
 
-      const moveBonus = p.overdriveTimer > 0 && this.getSkillBranch('ult_overdrive') === 'A' ? 1.25 : 1.0;
+      let moveBonus = (p.overdriveTimer > 0 && this.getSkillBranch('ult_overdrive') === 'A' ? 1.25 : 1.0) + clamp(moveSpdBonus, 0, 0.65);
+      if (this.isCarlotta()) {
+        if (sr.eleganceStacks > 0) moveBonus += sr.eleganceStacks * 0.05;
+        if (sr.mobilityGraceTimer > 0 && this.getSkillBranch('c_mob_waltz') === 'B') moveBonus += 0.30;
+        const gunWaltz = this.getAspectVal('c_asp_gun_waltz');
+        if (gunWaltz > 0 && (sr.gunDanceTimer > 0 || sr.mobilityGraceTimer > 0)) moveBonus += gunWaltz / 100;
+        if (sr.gunDanceTimer > 0) moveBonus *= 0.82; // 枪花轮舞稳态走射
+      }
 
       const power = Math.round(
         finalAtk * 4.2 + finalDef * 3.1 + finalMaxHp * 0.45 + cutDmg * 2.5 +
         (critRate * 100) * 30 + (critDmg * 100) * 10 + (lifesteal * 100) * 35 +
-        (atkSpd * 100) * 24 + (cdr * 100) * 28 + Object.keys(activeAspects).length * 1400
+        (atkSpd * 100) * 24 + (cdr * 100) * 28 + (luckyHit * 100) * 18 +
+        (Object.keys(activeAspects).length + Object.keys(activeSignatureUniques).length) * 1400
       );
 
       this.stats = {
-        atk: finalAtk, def: finalDef, maxHp: finalMaxHp, maxEnergy: 100,
-        cutDmg: Math.round(cutDmg), lifesteal, critRate, critDmg, atkSpd, cdr,
-        skillDmg, statusDmg, energyGain, dragonPct, bossDmgPct,
+        atk: finalAtk, def: finalDef, maxHp: finalMaxHp, baseHpAtLv, maxEnergy,
+        cutDmg: Math.round(cutDmg), lifesteal, critRate, critDmg, bonusCritDmgAdditive,
+        atkSpd, atkSpdCap1, atkSpdCap2, cdr,
+        skillDmg, statusDmg, energyGain, resourceCostRed: clamp(resourceCostRed, 0, 0.45),
+        gearDrFactor: clamp(drFactor, 0.50, 1.0),
+        luckyHit, overpowerDmg, dragonPct, bossDmgPct,
         moveSpeed: Math.round((215 + Math.min(60, atkSpd * 30)) * moveBonus),
         power, minEnh, totalEnh, activeSets, activeResonances,
       };
 
       if (refillHp) p.hp = this.stats.maxHp;
       else p.hp = Math.min(p.hp, this.stats.maxHp);
+      p.energy = Math.min(p.energy, maxEnergy);
+      p.fortify = Math.min(p.fortify || 0, this.stats.maxHp);
     }
 
     isPlayerInFieldBuff() {
@@ -651,16 +983,22 @@
       return this.groundZones.some(z => z.kind === 'field' && z.branch === 'B' && dist(p.x, p.y, z.x, z.y) <= z.radius);
     }
 
+    isTheaterDiscountActive() {
+      return !!(this.groundZones && this.groundZones.some(z => z.kind === 'mirror_theater' && z.branch === 'B'));
+    }
+
     gainEnergy(amount) {
       if (amount <= 0) return;
       const gain = amount * (1 + (this.stats ? this.stats.energyGain : 0));
-      this.player.energy = Math.min(100, this.player.energy + gain);
+      this.player.energy = Math.min(this.getMaxEnergy(), this.player.energy + gain);
     }
 
     spendEnergy(cost) {
       const p = this.player;
       if (p.overdriveTimer > 0 && this.getSkillBranch('ult_overdrive') === 'A') return true; // 无限怒火免费释放！
-      const finalCost = this.isPlayerInFieldBuff() ? Math.round(cost * 0.6) : cost;
+      let finalCost = this.isPlayerInFieldBuff() ? Math.round(cost * 0.6) : cost;
+      if (this.isCarlotta() && this.isTheaterDiscountActive()) finalCost = Math.round(finalCost * 0.65);
+      if (this.stats && this.stats.resourceCostRed > 0) finalCost = Math.max(1, Math.round(finalCost * (1 - this.stats.resourceCostRed)));
       if (p.energy < finalCost) return false;
       p.energy = Math.max(0, p.energy - finalCost);
 
@@ -674,12 +1012,13 @@
         }
       }
 
-      // 暗金威能【鸣渊自鸣】：累计消耗 110 能量自动免费劈出开天鸣渊斩！
+      // 暗金威能【鸣渊自鸣】：累计消耗 110 能量自动免费劈出开天鸣渊斩！（ICD 3s 防无限刷）
       const autoKtVal = this.getAspectVal('aspect_kaitian_auto');
-      if (autoKtVal > 0) {
+      if (autoKtVal > 0 && this.isIcdReady('kaitian_auto')) {
         p.energySpentForAuto += finalCost;
         if (p.energySpentForAuto >= 110) {
           p.energySpentForAuto -= 110;
+          this.setIcd('kaitian_auto', 3.0);
           const tgt = this.findNearestMob(p.x, p.y, 420);
           const ang = tgt ? Math.atan2(tgt.y - p.y, tgt.x - p.x) : p.facing;
           this.fireKaitianBeam(ang, 3.6 * (autoKtVal / 100), '鸣渊自鸣', false);
@@ -711,17 +1050,32 @@
       rarityIdx = clamp(rarityIdx, 0, 6);
       const rar = D.RARITIES[rarityIdx];
 
-      const names = tCfg.names[slotKey];
+      const classNameCfg = (D.CLASS_TIER_NAMES && D.CLASS_TIER_NAMES[this.player.classId] && D.CLASS_TIER_NAMES[this.player.classId][tier]) || null;
+      const names = (classNameCfg && classNameCfg[slotKey]) ? classNameCfg[slotKey] : tCfg.names[slotKey];
       const baseName = names[randInt(0, names.length - 1)];
-      const finalName = rarityIdx === 6 ? `暗金·${baseName}` : baseName;
+      let finalName = rarityIdx === 6 ? `暗金·${baseName}` : baseName;
+      let uniqueEffect = null;
+
+      // 职业传世暗金（严格 100% 仅由红名大 Boss 稀有掉落：双职业各 6 件！）
+      const sigPool = (rarityIdx === 6 && D.SIGNATURE_UNIQUES && D.SIGNATURE_UNIQUES[this.player.classId]) || null;
+      if (sigPool && sigPool.length > 0 && !forcedSlot && Math.random() < 0.42) {
+        const sig = sigPool[randInt(0, sigPool.length - 1)];
+        const sigSlotObj = D.SLOT_MAP[sig.slot];
+        if (sigSlotObj) {
+          uniqueEffect = { id: sig.id, val: randInt(sig.min, sig.max) };
+          finalName = `传世暗金·${sig.name}`;
+          forcedSlot = sig.slot;
+        }
+      }
+      const effSlotKey = forcedSlot || slotKey;
 
       let atkW = 0.35, defW = 0.35, hpW = 0.40;
-      if (slotKey === 'weapon') { atkW = 1.45; defW = 0.08; hpW = 0.20; }
-      else if (slotKey === 'armor') { atkW = 0.15; defW = 1.35; hpW = 1.25; }
-      else if (slotKey === 'helmet') { atkW = 0.18; defW = 0.85; hpW = 1.05; }
-      else if (slotKey === 'neck') { atkW = 0.88; defW = 0.25; hpW = 0.45; }
-      else if (slotKey === 'wristL' || slotKey === 'wristR') { atkW = 0.62; defW = 0.65; hpW = 0.55; }
-      else if (slotKey === 'ringL' || slotKey === 'ringR') { atkW = 0.78; defW = 0.30; hpW = 0.55; }
+      if (effSlotKey === 'weapon') { atkW = 1.45; defW = 0.08; hpW = 0.20; }
+      else if (effSlotKey === 'armor') { atkW = 0.15; defW = 1.35; hpW = 1.25; }
+      else if (effSlotKey === 'helmet') { atkW = 0.18; defW = 0.85; hpW = 1.05; }
+      else if (effSlotKey === 'neck') { atkW = 0.88; defW = 0.25; hpW = 0.45; }
+      else if (effSlotKey === 'wristL' || effSlotKey === 'wristR') { atkW = 0.62; defW = 0.65; hpW = 0.55; }
+      else if (effSlotKey === 'ringL' || effSlotKey === 'ringR') { atkW = 0.78; defW = 0.30; hpW = 0.55; }
 
       const roll = () => rand(0.90, 1.14);
       const atk = Math.max(0, Math.round(tCfg.atk * atkW * rar.mult * roll()));
@@ -736,33 +1090,45 @@
         const af = pool.splice(idx, 1)[0];
         let raw = rand(af.base[0], af.base[1]) * Math.pow(af.tierScale, tier - 1) * (0.85 + rarityIdx * 0.09);
         if (af.cap) raw = Math.min(af.cap, raw);
-        affixes.push({ key: af.key, name: af.name, val: af.key === 'cutDmg' ? Math.round(raw) : Number(raw.toFixed(4)) });
+        const isInt = af.key === 'cutDmg' || af.key === 'maxEnergyFlat';
+        affixes.push({ key: af.key, name: af.name, val: isInt ? Math.round(raw) : Number(raw.toFixed(4)) });
       }
 
       let setId = null;
-      if (tCfg.setId) {
-        if (rarityIdx >= 4 || (rarityIdx === 3 && Math.random() < 0.75) || (rarityIdx === 2 && Math.random() < 0.42)) setId = tCfg.setId;
+      const setCandidates = [];
+      if (classNameCfg && Array.isArray(classNameCfg.setPool)) {
+        classNameCfg.setPool.forEach(sid => { if (sid && D.SETS[sid]) setCandidates.push(sid); });
+      }
+      if (tCfg.setId && !setCandidates.includes(tCfg.setId)) setCandidates.push(tCfg.setId);
+      if (tier >= 6 && !setCandidates.includes('void_echo')) setCandidates.push('void_echo');
+      if (tier >= 8 && !setCandidates.includes('immortal_emperor')) setCandidates.push('immortal_emperor');
+      if (setCandidates.length > 0 && !uniqueEffect) {
+        if (rarityIdx >= 4 || (rarityIdx === 3 && Math.random() < 0.75) || (rarityIdx === 2 && Math.random() < 0.42)) {
+          setId = setCandidates[randInt(0, setCandidates.length - 1)];
+        }
       }
 
       let aspect = null;
-      if (rarityIdx === 6) {
-        const tpl = D.ASPECTS[randInt(0, D.ASPECTS.length - 1)];
+      if (rarityIdx === 6 && !uniqueEffect) {
+        const classAsps = this.getClassAspects();
+        const aspList = classAsps.length > 0 ? classAsps : D.ASPECTS;
+        const tpl = aspList[randInt(0, aspList.length - 1)];
         aspect = { id: tpl.id, val: randInt(tpl.min, tpl.max), imprinted: false };
       }
 
       let specialEffect = null;
-      if (slotKey === 'ringL' || slotKey === 'ringR' || slotKey === 'neck') {
+      if (effSlotKey === 'ringL' || effSlotKey === 'ringR' || effSlotKey === 'neck') {
         const keys = Object.keys(D.SPECIAL_EFFECTS);
         if (rarityIdx === 6) specialEffect = keys[randInt(0, keys.length - 1)];
         else if (rarityIdx >= 4 && Math.random() < (rarityIdx === 5 ? 0.35 : 0.16)) specialEffect = keys[randInt(0, keys.length - 1)];
       }
 
-      const visualId = tierToVisual(slotKey, rarityIdx === 6 ? Math.min(8, tier + 1) : tier);
+      const visualId = tierToVisual(effSlotKey, rarityIdx === 6 ? Math.min(8, tier + 1) : tier);
       const item = {
-        id: nextId('eq'), name: finalName, slot: slotKey, tier,
+        id: nextId('eq'), name: finalName, slot: effSlotKey, tier,
         reqLv: Math.max(1, tCfg.reqLv - (rarityIdx === 6 ? 2 : 0)),
-        rarity: rarityIdx, atk, def, hp, affixes, setId, aspect, specialEffect, visualId,
-        locked: rarityIdx >= 5,
+        rarity: rarityIdx, atk, def, hp, affixes, setId, aspect, uniqueEffect, specialEffect, visualId,
+        locked: rarityIdx >= 6, // 仅稀有暗金默认自动上锁！神品红装可自由回收，也可手动上锁防误拆！
       };
       item.score = this.calcItemScore(item);
       return item;
@@ -780,13 +1146,22 @@
           else if (af.key === 'atkSpd') s += af.val * 2400;
           else if (af.key === 'cdr') s += af.val * 2800;
           else if (af.key === 'statusDmg') s += af.val * 1800;
+          else if (af.key === 'skillDmg') s += af.val * 2000;
+          else if (af.key === 'bossDmgPct') s += af.val * 1900;
           else if (af.key === 'energyGain') s += af.val * 1600;
+          else if (af.key === 'resourceCostRed') s += af.val * 2200;
+          else if (af.key === 'maxEnergyFlat') s += af.val * 24;
+          else if (af.key === 'drPct') s += af.val * 2900;
+          else if (af.key === 'moveSpd') s += af.val * 1200;
+          else if (af.key === 'luckyHit') s += af.val * 1800;
+          else if (af.key === 'overpowerDmg') s += af.val * 1100;
           else if (af.key === 'atkPct') s += af.val * 2400;
           else if (af.key === 'hpPct') s += af.val * 1400;
         });
       }
       if (item.setId) s += item.tier * 140;
       if (item.aspect) s += 1500 + item.tier * 320;
+      if (item.uniqueEffect) s += 1950 + item.tier * 360;
       if (item.specialEffect) s += 550;
       return Math.round(s);
     }
@@ -833,6 +1208,21 @@
     toggleLockItem(itemId) {
       const item = this.bag.find(i => i.id === itemId);
       if (item) { item.locked = !item.locked; this.emit('inventoryChanged'); }
+    }
+
+    unlockAllNonUniques() {
+      let cnt = 0;
+      this.bag.forEach(item => {
+        if (item.rarity < 6 && item.locked) { item.locked = false; cnt++; }
+      });
+      if (cnt > 0) {
+        SFX.playPickup();
+        this.addLog(`🔓 已一键解锁背包中 ${cnt} 件非暗金装备（含神品红装），现在可直接一键回收！`, '#5eead4');
+        this.emit('inventoryChanged');
+      } else {
+        this.addLog('背包中没有已锁定的非暗金装备。', '#94a3b8');
+      }
+      return cnt;
     }
 
     salvageValue(item) {
@@ -912,6 +1302,7 @@
       this.floatTexts = [];
       this.afterimages = [];
       this.clones = [];
+      this.prisms = [];
       this.groundZones = [];
       this.hazards = [];
       this.projectiles = [];
@@ -1045,6 +1436,7 @@
         skillCd: b.skillCd * 0.7,
         skillCfg: { name: b.skillName, cd: b.skillCd, radius: b.skillRadius, mult: b.skillMult },
         casting: null,
+        stagger: 0, maxStagger: 100, staggerBrokenTimer: 0,
         stunTimer: 0, freezeTimer: 0, bleedTimer: 0, bleedDps: 0, vulnTimer: 0, shockTimer: 0,
         hitFlash: 0, wanderTimer: rand(1.5, 3.5), wanderAngle: rand(0, Math.PI * 2), tier: map.tier,
       });
@@ -1070,22 +1462,35 @@
       if (rank <= 0) return false;
 
       const p = this.player;
-      if (p.freezeTimer > 0 && skillId !== 'def_shout') return false;
-      if ((p.skillCds[skillId] || 0) > 0) return false;
+      const sr = p.secondaryResources || (p.secondaryResources = this.createDefaultSecondaryResources());
+      const canBreakFreeze = skillId === 'def_shout' || skillId === 'c_mob_waltz' || (skillId === 'c_mob_violence' && this.getSkillBranch('c_mob_violence') === 'A');
+      if (p.freezeTimer > 0 && !canBreakFreeze) return false;
+
+      // 珂莱塔大招【新浪潮时代·致死以终】二段连射期间不受主 CD 阻拦，按 0.36s 射速连续打出死兆→致死以终
+      const inGunDance = skillId === 'c_ult_fatal' && sr.gunDanceTimer > 0 && sr.gunDanceShots > 0;
+      if (inGunDance) {
+        if ((sr.gunDanceShotCd || 0) > 0) return false;
+      } else if ((p.skillCds[skillId] || 0) > 0) {
+        return false;
+      }
 
       const map = D.MAP_BY_ID[this.currentMapId];
-      if (map.safe && skillId !== 'mast_dragon' && skillId !== 'def_shout') {
+      if (map.safe && skillId !== 'mast_dragon' && skillId !== 'def_shout' && skillId !== 'c_mob_waltz') {
         this.addLog('比奇圣城为安全区，无法施放攻击技能。', '#94a3b8');
         return false;
       }
 
-      // 能量消耗（核心技）
-      if (sk.energyDelta < 0) {
+      // 能量消耗（核心技：含珂莱塔暴力美学后 3s 0 弹药示我璀璨 & 满灵萃 0 弹药末路见行）
+      const freeDazzle = skillId === 'c_core_dazzle' && (sr.freeDazzleTimer || 0) > 0;
+      const freeImminent = skillId === 'c_core_imminent' && !!sr.finaleReady;
+      if (sk.energyDelta < 0 && !freeDazzle && !freeImminent) {
         if (!this.spendEnergy(-sk.energyDelta)) return false;
       }
 
       // 冷却计算
-      if (sk.cd > 0) {
+      if (inGunDance) {
+        sr.gunDanceShotCd = Math.max(0.24, 0.38 / (1 + this.stats.atkSpd * 0.35));
+      } else if (sk.cd > 0) {
         const cdScale = sk.cluster === 'core' ? Math.max(0.25, 1 / (1 + this.stats.atkSpd * 0.5)) : Math.max(0.40, 1 - this.stats.cdr);
         p.skillCds[skillId] = sk.cd * cdScale;
       } else {
@@ -1094,14 +1499,49 @@
       }
 
       const branch = this.getSkillBranch(skillId);
-      const rankMult = 1 + (rank - 1) * 0.14;
-      const skillBoost = (1 + this.stats.skillDmg) * rankMult;
+      const rankMult = 1 + (rank - 1) * 0.10; // D4 规范：主动升级每级线性 +10% 基底倍率
+      const skillBoost = rankMult; // 技能增伤统一在 dealDamageToMob 大加算池结算，避免重复乘算！
 
-      let target = this.getMobById(p.targetId) || this.findNearestMob(p.x, p.y, 460);
+      let target = this.getMobById(p.targetId) || this.findNearestMob(p.x, p.y, 480);
       let angle = aimAngle !== null ? aimAngle : (target ? Math.atan2(target.y - p.y, target.x - p.x) : p.facing);
+      if (!Number.isFinite(angle)) angle = p.facing || 0;
       p.facing = angle;
       p.swingAnim = 1.0;
       p.swingType = skillId;
+
+      // 通用基础技触发器：坚毅猛击(5s减伤) / 蓄势待发(叠层) / 霸王裂空护腕(叠霸意)
+      if (sk.cluster === 'basic') {
+        if (this.getAspectVal('u_asp_might') > 0) sr.mightTimer = 5.0;
+        if (this.getAspectVal('u_asp_expectant') > 0) sr.expectantStacks = Math.min(4, (sr.expectantStacks || 0) + 1);
+        if (this.getSignatureUniqueVal('uniq_overlord_bracer') > 0) sr.overlordStacks = Math.min(8, (sr.overlordStacks || 0) + 1);
+      }
+      // 通用核心技触发：锁定本次核心消耗的蓄势待发/霸意层数
+      if (sk.cluster === 'core') {
+        p._castExpectantStacks = sr.expectantStacks || 0;
+        p._castOverlordStacks = sr.overlordStacks || 0;
+        sr.expectantStacks = 0;
+        sr.overlordStacks = 0;
+      } else {
+        p._castExpectantStacks = 0;
+        p._castOverlordStacks = 0;
+      }
+
+      // 珂莱塔全 11 主动技分发至专属战斗管线
+      if (sk.classId === 'carlotta') {
+        const res = this.castCarlottaSkill(skillId, sk, rankMult, branch, angle, target, map, inGunDance, freeDazzle);
+        // 传世暗金【拉古那折射吊坠】：施放核心/掌控技自动射追踪晶矛叠 2 层霜渐 (ICD 0.8s)
+        const pendVal = this.getSignatureUniqueVal('uniq_prism_pendant');
+        if (pendVal > 0 && (sk.cluster === 'core' || sk.cluster === 'mastery') && this.isIcdReady('prism_pendant')) {
+          const mt = target || this.findNearestMob(p.x, p.y, 420);
+          if (mt) {
+            this.setIcd('prism_pendant', 0.8);
+            this.spawnEffect('prism_beam', p.x, p.y, { tx: mt.x, ty: mt.y, color: '#38bdf8' });
+            this.applyGlacioChafe(mt, 2);
+            this.dealDamageToMob(mt, pendVal / 100, 0.35, 0.3, { skillId, isProc: true });
+          }
+        }
+        return res;
+      }
 
       // 是否触发关键被动【声痕破界】核心技超频强化
       let isEmpowered = false;
@@ -1125,16 +1565,19 @@
               hitAny = true;
               if (branch === 'A') this.applyBleed(m, this.stats.atk * 0.65 * rankMult, 4.0);
               if (branch === 'B' && p.basicHitCount % 3 === 0) this.applyVulnerable(m, 4.0);
-              this.dealDamageToMob(m, sk.mult * rankMult, 1.0, 1.0);
+              this.dealDamageToMob(m, sk.mult * rankMult, 1.0, 1.0, { skillId });
             }
           }
         });
-        if (hitAny) this.gainEnergy(sk.energyDelta);
+        if (hitAny) {
+          this.gainEnergy(sk.energyDelta);
+          this.gainFortify(this.stats.maxHp * 0.02); // D4 强化节点
+        }
       } else if (skillId === 'basic_spark') {
         const hitTgt = target && dist(p.x, p.y, target.x, target.y) <= sk.range + 40 ? target : this.findNearestMob(p.x, p.y, sk.range + 40);
         if (hitTgt) {
           this.spawnEffect('dragon_lightning', p.x, p.y, { tx: hitTgt.x, ty: hitTgt.y, color: '#38bdf8' });
-          this.dealDamageToMob(hitTgt, sk.mult * rankMult, 0.8, 0.8);
+          this.dealDamageToMob(hitTgt, sk.mult * rankMult, 0.8, 0.8, { skillId, extraCrit: hitTgt.shockTimer > 0 ? 0.08 : 0 });
           this.gainEnergy(sk.energyDelta + (branch === 'B' ? 4 : 0));
           if (branch === 'A') {
             this.applyShock(hitTgt, 5.0);
@@ -1144,7 +1587,7 @@
               if (m.id !== hitTgt.id && cnt < 3 && dist(hitTgt.x, hitTgt.y, m.x, m.y) <= 165) {
                 cnt++; pts.push({ x: m.x, y: m.y });
                 this.applyShock(m, 5.0);
-                this.dealDamageToMob(m, sk.mult * 0.65 * rankMult, 0.4, 0.4, { isProc: true });
+                this.dealDamageToMob(m, sk.mult * 0.65 * rankMult, 0.4, 0.4, { skillId, isProc: true });
               }
             });
             if (pts.length > 1) this.spawnEffect('chain_lightning', pts[0].x, pts[0].y, { points: pts, color: '#38bdf8' });
@@ -1163,7 +1606,7 @@
         this.mobs.slice().forEach(m => {
           if (dist(p.x, p.y, m.x, m.y) - m.radius <= sk.range) {
             hits++;
-            this.dealDamageToMob(m, sk.mult * rankMult, 0.9, 1.3);
+            this.dealDamageToMob(m, sk.mult * rankMult, 0.9, 1.3, { skillId });
           }
         });
         if (hits > 0) {
@@ -1171,7 +1614,9 @@
           this.gainEnergy(sk.energyDelta * (branch === 'B' && lowHp ? 2 : 1));
           if (branch === 'A') {
             const heal = Math.round(this.stats.maxHp * Math.min(0.18, hits * 0.022));
+            const overheal = Math.max(0, (p.hp + heal) - this.stats.maxHp);
             p.hp = Math.min(this.stats.maxHp, p.hp + heal);
+            if (overheal > 0) this.gainFortify(overheal * 0.5); // D4 强化节点：溢出转强固
             this.spawnFloatText(p.x, p.y - 40, `+${heal}`, '#4ade80', 12, false);
           } else if (branch === 'B' && lowHp) {
             p.siphonBuffTimer = 2.5;
@@ -1184,6 +1629,7 @@
         SFX.playSkill('halfmoon');
         const radius = sk.range * (isEmpowered ? 1.35 : 1.0);
         this.spawnEffect('cyclone_360', p.x, p.y, { radius, color: isEmpowered ? '#fbbf24' : '#5eead4' });
+        let hitCount = 0;
         this.mobs.slice().forEach(m => {
           const d = dist(p.x, p.y, m.x, m.y) - m.radius;
           if (branch === 'A' && !m.isBoss && d <= 220 && d > 36) {
@@ -1192,10 +1638,12 @@
             m.y += Math.sin(pull) * 58;
           }
           if (dist(p.x, p.y, m.x, m.y) - m.radius <= radius) {
+            hitCount++;
             if (isEmpowered) this.applyVulnerable(m, 4.0);
-            this.dealDamageToMob(m, sk.mult * skillBoost * empMult, 1.0, 1.2, { extraCrit: empCrit });
+            this.dealDamageToMob(m, sk.mult * skillBoost * empMult, 1.0, 1.2, { skillId, extraCrit: empCrit });
           }
         });
+        if (hitCount >= 3) this.gainEnergy(4); // D4 强化节点
         if (branch === 'B') {
           // 飞刃四射：4 个方向穿透半月飞刃
           for (let i = 0; i < 4; i++) {
@@ -1217,6 +1665,7 @@
         this.mobs.slice().forEach(m => {
           if (dist(cx, cy, m.x, m.y) - m.radius <= radius) {
             if (isEmpowered) this.applyVulnerable(m, 4.0);
+            if (m.isBoss) this.applyControlOrStagger(m, 'stun', 0, 6); // 强化节点：推 Boss 6% 踉跄
             // 分支 A 血炎引爆：引爆全部剩余流血！
             if (branch === 'A' && m.bleedTimer > 0 && m.bleedDps > 0) {
               const burst = Math.round(m.bleedDps * m.bleedTimer * 1.8 * (1 + this.stats.statusDmg));
@@ -1227,7 +1676,7 @@
                 if (dist(m.x, m.y, o.x, o.y) - o.radius <= 130) this.applyRawTrueDamage(o, burst);
               });
             }
-            this.dealDamageToMob(m, sk.mult * skillBoost * empMult, 1.5, 1.1, { extraCrit: empCrit });
+            this.dealDamageToMob(m, sk.mult * skillBoost * empMult, 1.5, 1.1, { skillId, extraCrit: empCrit });
           }
         });
         if (branch === 'B') {
@@ -1245,9 +1694,10 @@
         this.mobs.slice().forEach(m => {
           if (dist(tx, ty, m.x, m.y) - m.radius <= radius) {
             if (branch === 'A' || isEmpowered) this.applyVulnerable(m, 4.0);
+            if (m.isBoss && m.shockTimer > 0) this.applyControlOrStagger(m, 'stun', 0, 4);
             const guaranteedCrit = (branch === 'A' && m.shockTimer > 0) ? 1.0 : empCrit;
             const before = m.hp > 0;
-            this.dealDamageToMob(m, sk.mult * skillBoost * empMult, 0.9, 0.8, { extraCrit: guaranteedCrit });
+            this.dealDamageToMob(m, sk.mult * skillBoost * empMult, 0.9, 0.8, { skillId, extraCrit: guaranteedCrit });
             if (before && m.hp <= 0) kills++;
           }
         });
@@ -1279,6 +1729,9 @@
         if (cloneVal > 0) this.spawnShadowClone(startX, startY, angle, cloneVal / 100);
 
         p.x = destX; p.y = destY; p.invulnTimer = 0.45;
+        // 雷影瞬步威能：位移路径落下 3 道天雷柱
+        const thStepVal = this.getAspectVal('aspect_thunder_step');
+        if (thStepVal > 0) this.triggerThunderStep(startX, startY, destX, destY, thStepVal / 100);
         this.gainEnergy(sk.energyDelta);
         this.spawnEffect('blink_nova', p.x, p.y, { radius: 135, color: branch === 'B' ? '#7dd3fc' : '#38bdf8' });
 
@@ -1286,13 +1739,13 @@
         this.mobs.slice().forEach(m => {
           if (dist(p.x, p.y, m.x, m.y) - m.radius <= 135) {
             if (branch === 'B') {
-              m.freezeTimer = Math.max(m.freezeTimer, m.isBoss ? 0.9 : 2.2);
+              this.applyControlOrStagger(m, 'freeze', 2.2, 30);
               this.applyVulnerable(m, 4.0);
             } else {
-              m.stunTimer = Math.max(m.stunTimer, m.isBoss ? 0.8 : 1.6);
+              this.applyControlOrStagger(m, 'stun', 1.6, 22);
             }
             const alive = m.hp > 0;
-            this.dealDamageToMob(m, sk.mult * skillBoost, 1.2, 1.0);
+            this.dealDamageToMob(m, sk.mult * skillBoost, 1.2, 1.0, { skillId });
             if (alive && m.hp <= 0) killed = true;
           }
         });
@@ -1304,6 +1757,7 @@
       } else if (skillId === 'def_shout') {
         SFX.playSkill('dragon');
         this.gainEnergy(sk.energyDelta);
+        this.gainFortify(this.stats.maxHp * 0.18); // 强化节点：获 18% 强固
         this.spawnEffect('dragon_roar', p.x, p.y, { radius: sk.range, color: '#4ade80' });
         this.screenShake = Math.max(this.screenShake, 7);
 
@@ -1323,9 +1777,11 @@
               const angToMe = Math.atan2(p.y - m.y, p.x - m.x);
               m.x = p.x - Math.cos(angToMe) * rand(38, 65);
               m.y = p.y - Math.sin(angToMe) * rand(38, 65);
+            } else {
+              this.applyControlOrStagger(m, 'stun', 0, 14);
             }
             if (branch === 'A') this.applyVulnerable(m, 5.0);
-            this.dealDamageToMob(m, sk.mult * skillBoost, 0.5, 0.5);
+            this.dealDamageToMob(m, sk.mult * skillBoost, 0.5, 0.5, { skillId });
           }
         });
 
@@ -1337,7 +1793,7 @@
       // ---------- 第 4 层：掌控与召唤 ----------
       else if (skillId === 'mast_dragon') {
         SFX.playSkill('dragon');
-        this.dragon.active = true;
+        if (!this.isDragonSacrificed()) this.dragon.active = true;
         p.dragonBuffTimer = 7.0;
         this.gainEnergy(sk.energyDelta);
         this.recalcStats(false);
@@ -1351,7 +1807,7 @@
           this.mobs.slice().forEach(m => {
             if (dist(p.x, p.y, m.x, m.y) - m.radius <= 220) {
               if (branch === 'A') this.applyShock(m, 5.0);
-              this.dealDamageToMob(m, sk.mult * skillBoost * (1 + this.stats.dragonPct), 1.0, 1.0);
+              this.dealDamageToMob(m, sk.mult * skillBoost, 1.0, 1.0, { skillId });
             }
           });
         }
@@ -1362,7 +1818,7 @@
         this.groundZones.push({
           kind: 'field',
           x: p.x, y: p.y, radius,
-          timer: 6.0, tick: 0,
+          timer: 6.0, tick: 0, tickCount: 0,
           mult: sk.mult * skillBoost,
           branch,
           followPlayer: this.getAspectVal('aspect_field_follow') > 0,
@@ -1376,17 +1832,18 @@
         this.fireKaitianBeam(angle, sk.mult * skillBoost, '开天斩', true, branch);
       } else if (skillId === 'ult_overdrive') {
         SFX.playSkill('kaitian');
-        p.energy = 100;
-        p.overdriveTimer = 8.0;
+        p.energy = this.getMaxEnergy();
+        p.overdriveTimer = 8.0 + (this.getSignatureUniqueVal('uniq_dragon_crown') > 0 ? 3.0 : 0);
         p.overdriveTick = 0;
         p.unstoppableTimer = Math.max(p.unstoppableTimer, 4.0);
+        this.gainFortify(this.stats.maxHp * 0.30); // 强化节点
         this.recalcStats(false);
         this.spawnEffect('level_up', p.x, p.y, { radius: 220, color: '#fbbf24' });
         this.screenShake = Math.max(this.screenShake, 10);
         this.spawnFloatText(p.x, p.y - 54, '☀ 苍龙共鸣解放!', '#fbbf24', 18, true);
         this.mobs.slice().forEach(m => {
           if (dist(p.x, p.y, m.x, m.y) - m.radius <= 240) {
-            this.dealDamageToMob(m, sk.mult * skillBoost, 1.5, 1.0);
+            this.dealDamageToMob(m, sk.mult * skillBoost, 1.5, 1.0, { skillId });
           }
         });
       }
@@ -1425,11 +1882,23 @@
             this.screenShake = Math.max(this.screenShake, 9);
             this.mobs.slice().forEach(m => {
               if (dist(mt.x, mt.y, m.x, m.y) - m.radius <= 165) {
-                m.stunTimer = Math.max(m.stunTimer, m.isBoss ? 0.6 : 1.4);
+                this.applyControlOrStagger(m, 'stun', 1.4, 18);
                 this.dealDamageToMob(m, metVal / 100, 1.0, 0.5, { isProc: true });
               }
             });
           }
+        }
+        // 4. 血浪核心威能：每第 2 次核心技引爆猩红血浪并叠强固
+        const bCoreVal = this.getAspectVal('aspect_blood_nova_core');
+        if (bCoreVal > 0 && p.coreCastCount % 2 === 0) {
+          this.gainFortify(Math.round(this.stats.maxHp * (bCoreVal / 100)));
+          this.spawnEffect('blood_nova', p.x, p.y, { radius: 155, color: '#f43f5e' });
+          this.mobs.slice().forEach(m => {
+            if (dist(p.x, p.y, m.x, m.y) - m.radius <= 155) {
+              this.applyBleed(m, Math.max(m.bleedDps || 0, this.stats.atk * 0.7), 4.0);
+              this.dealDamageToMob(m, 0.85, 0.3, 0.3, { isProc: true });
+            }
+          });
         }
       }
 
@@ -1466,9 +1935,14 @@
           let finalMult = mult;
           if (branch === 'A') {
             if (m.shield > 0 && !m.isBoss) { m.shield = 0; this.spawnFloatText(m.x, m.y - m.radius - 20, '破盾!', '#fbbf24', 14, true); }
-            if (m.hp < m.maxHp * 0.40) finalMult *= 2.0;
+            if (m.hp < m.maxHp * 0.40 || (m.staggerBrokenTimer || 0) > 0) finalMult *= 2.0;
           }
-          this.dealDamageToMob(m, finalMult, 2.0, 1.2, { isProc: !isManual });
+          if (isManual && m.isBoss) this.applyControlOrStagger(m, 'stun', 0, 28); // 强化节点：推进 28% 踉跄
+          this.dealDamageToMob(m, finalMult, 2.0, 1.2, {
+            skillId: 'ult_kaitian',
+            isProc: !isManual,
+            guaranteedOverpower: isManual && this.isFortified(),
+          });
         }
       });
 
@@ -1484,6 +1958,664 @@
       this.clones.push({ x, y, facing, timer: 5.0, atkCd: 0.12, mult });
       if (this.clones.length > 3) this.clones.shift();
       this.spawnFloatText(x, y - 48, '✦ 星辉影分身!', '#c084fc', 13, true);
+    }
+
+    // ========================================================
+    // 珂莱塔（Carlotta）专属资源循环 / 冰晶棱镜 / 11 主动技完整管线
+    // ========================================================
+    getSubstanceThreshold() {
+      return this.keystone === 'c_key_finale' ? 100 : 120;
+    }
+
+    gainCrystals(n) {
+      if (!n || n <= 0) return;
+      const sr = this.player.secondaryResources;
+      sr.crystals = Math.min(this.getMaxCrystals(), (sr.crystals || 0) + n);
+    }
+
+    consumeCrystals(reqCount) {
+      const sr = this.player.secondaryResources;
+      const cur = sr.crystals || 0;
+      const used = Math.min(cur, reqCount === 'all' ? cur : Math.max(0, reqCount));
+      if (used <= 0) return 0;
+      sr.crystals = cur - used;
+
+      // 每耗 1 枚晶质转化 +20 点【灵萃】（镀色银匣护腕增幅转化效率！）
+      const cuffVal = this.getSignatureUniqueVal('uniq_silver_cuff');
+      const subGain = Math.round(used * 20 * (1 + cuffVal / 100));
+      this.gainSubstance(subGain);
+
+      // 威能【晶甲护体】：每次消耗晶质叠加 4~7% 最大生命屏障（上限 60%）
+      const aegisVal = this.getAspectVal('c_asp_crystal_aegis');
+      if (aegisVal > 0 && this.stats) {
+        const cap = Math.round(this.stats.maxHp * 0.60);
+        const add = Math.round(this.stats.maxHp * (aegisVal / 100) * used);
+        this.player.shield = Math.min(cap, (this.player.shield || 0) + add);
+      }
+
+      // 第一秘匣 A【棱镜自动装填】：每消耗 3 枚晶质自动召唤 1 座【冰晶棱镜】
+      if (this.getClassSpec(1) === 'A' && !this.isSpecSacrificed()) {
+        sr.crystalSpentForPrism = (sr.crystalSpentForPrism || 0) + used;
+        while (sr.crystalSpentForPrism >= 3) {
+          sr.crystalSpentForPrism -= 3;
+          this.spawnPrism(this.player.x + rand(-55, 55), this.player.y + rand(-55, 55));
+        }
+      }
+      return used;
+    }
+
+    gainSubstance(amount) {
+      if (!amount || amount <= 0) return;
+      const sr = this.player.secondaryResources;
+      const maxSub = this.getSubstanceThreshold();
+      if (sr.finaleReady) {
+        sr.substance = maxSub;
+        return;
+      }
+      sr.substance = Math.min(maxSub, (sr.substance || 0) + amount);
+      if (sr.substance >= maxSub) {
+        sr.substance = 0;
+        sr.finaleReady = true;
+        this.reduceNonUltimateCooldowns(4.0);
+        this.spawnEffect('blink_nova', this.player.x, this.player.y, { radius: 115, color: '#e11d48' });
+        this.spawnFloatText(this.player.x, this.player.y - 56, '♛ 终幕就绪! (-4s全CD)', '#e11d48', 15, true);
+
+        // 第三秘匣 A【镜花协奏】：激活终幕时全部棱镜齐射冰束并获 20% 屏障
+        if (this.getClassSpec(3) === 'A' && !this.isSpecSacrificed()) {
+          this.player.shield = Math.max(this.player.shield || 0, Math.round(this.stats.maxHp * 0.20));
+          (this.prisms || []).forEach(pr => this.firePrismVolley(pr, 1.35));
+        }
+
+        // 传世暗金【镜向箔礼冠】：激活终幕时免费射 1 发 [70~110%] 死兆（ICD 4s，LHC=0）
+        const crownVal = this.getSignatureUniqueVal('uniq_mirror_crown');
+        if (crownVal > 0 && this.isIcdReady('mirror_crown_omen')) {
+          this.setIcd('mirror_crown_omen', 4.0);
+          const tgt = this.findNearestMob(this.player.x, this.player.y, 460);
+          const ang = tgt ? Math.atan2(tgt.y - this.player.y, tgt.x - this.player.x) : this.player.facing;
+          this.fireSniperBeam(ang, 2.2 * (crownVal / 100), '镜向死兆', true, null, true);
+        }
+      }
+    }
+
+    reduceNonUltimateCooldowns(sec) {
+      const cds = this.player.skillCds;
+      Object.keys(cds).forEach(k => {
+        const sk = D.ACTIVE_SKILL_MAP[k];
+        if (cds[k] > 0 && (!sk || sk.cluster !== 'ultimate')) {
+          cds[k] = Math.max(0, cds[k] - sec);
+        }
+      });
+    }
+
+    applyDissolution(mob, dur = 4.5, spread = true) {
+      if (!mob || mob.hp <= 0) return;
+      mob.dissolutionTimer = Math.max(mob.dissolutionTimer || 0, dur);
+      // 传世暗金【莫塔里猩红印戒】：施加解离时蔓延至周围 140 范围！
+      if (spread && this.getSignatureUniqueVal('uniq_crimson_signet') > 0) {
+        this.mobs.slice().forEach(o => {
+          if (o.id !== mob.id && o.hp > 0 && dist(mob.x, mob.y, o.x, o.y) <= 140) {
+            o.dissolutionTimer = Math.max(o.dissolutionTimer || 0, dur);
+          }
+        });
+      }
+    }
+
+    applyGlacioChafe(mob, stacks = 1) {
+      if (!mob || mob.hp <= 0 || stacks <= 0) return;
+      const maxStacks = this.keystone === 'c_key_kaleido' ? 8 : 6;
+      mob.chafeTimer = Math.max(mob.chafeTimer || 0, 5.5);
+      mob.chafeStacks = Math.min(maxStacks, (mob.chafeStacks || 0) + stacks);
+      if (mob.chafeStacks >= maxStacks) {
+        mob.chafeStacks = 0;
+        this.applyDispersion(mob, 2.0, 26);
+        this.spawnEffect('cryo_shatter', mob.x, mob.y, { radius: mob.radius + 45, color: '#a5f3fc' });
+        this.spawnFloatText(mob.x, mob.y - mob.radius - 26, '❄ 变彩冻结!', '#a5f3fc', 14, true);
+        // 威能【碎霜连环】：触发变彩冻结引爆 145 范围寒霜新星并传染 2 层霜渐
+        const shatVal = this.getAspectVal('c_asp_shatter_nova');
+        if (shatVal > 0 && this.isIcdReady('shatter_nova')) {
+          this.setIcd('shatter_nova', 0.8);
+          this.spawnEffect('dazzle_rain', mob.x, mob.y, { radius: 145, color: '#a5f3fc' });
+          this.mobs.slice().forEach(o => {
+            if (o.id !== mob.id && dist(mob.x, mob.y, o.x, o.y) - o.radius <= 145) {
+              o.chafeTimer = Math.max(o.chafeTimer || 0, 5.5);
+              o.chafeStacks = Math.min(maxStacks - 1, (o.chafeStacks || 0) + 2);
+              this.dealDamageToMob(o, shatVal / 100, 0.35, 0.3, { skillId: 'c_basic_courtesy', isProc: true });
+            }
+          });
+        }
+        if (this.keystone === 'c_key_kaleido') {
+          this.player.skillCds.c_core_dazzle = 0;
+          this.player.skillCds.c_mast_theater = 0;
+        }
+      }
+    }
+
+    applyDispersion(mob, dur = 1.8, baseStagger = 20) {
+      if (!mob || mob.hp <= 0) return;
+      const lockBonus = 1 + (this.getAspectVal('c_asp_dispersion_lock') / 100);
+      this.applyControlOrStagger(mob, 'dispersion', dur, Math.round(baseStagger * lockBonus));
+    }
+
+    spawnPrism(x, y) {
+      if (this.isSpecSacrificed()) return;
+      const map = D.MAP_BY_ID[this.currentMapId];
+      const hasGown = this.getSignatureUniqueVal('uniq_crystal_gown') > 0;
+      const cap = hasGown ? 5 : 3;
+      const px = clamp(Number.isFinite(x) ? x : this.player.x, 48, map.width - 48);
+      const py = clamp(Number.isFinite(y) ? y : this.player.y, 48, map.height - 48);
+      this.prisms.push({
+        x: px, y: py, timer: 14.0, atkCd: 0.25,
+        angle: rand(0, Math.PI * 2), orbitOffset: rand(0, Math.PI * 2),
+      });
+      while (this.prisms.length > cap) this.prisms.shift();
+      this.spawnEffect('cryo_shatter', px, py, { radius: 36, color: '#38bdf8' });
+    }
+
+    firePrismVolley(pr, mult = 0.72) {
+      if (!pr) return;
+      const targets = this.mobs
+        .filter(m => m.hp > 0 && dist(pr.x, pr.y, m.x, m.y) <= 340)
+        .sort((a, b) => dist(pr.x, pr.y, a.x, a.y) - dist(pr.x, pr.y, b.x, b.y))
+        .slice(0, 2);
+      if (targets.length === 0) return;
+      const prismLaserVal = this.getAspectVal('c_asp_prism_laser');
+      const laserMult = (prismLaserVal > 0 && this.prisms.length >= 2) ? (1 + prismLaserVal / 100) : 1.0;
+      targets.forEach(m => {
+        this.spawnEffect('prism_beam', pr.x, pr.y, { tx: m.x, ty: m.y, color: laserMult > 1 ? '#38bdf8' : '#a5f3fc', width: laserMult > 1 ? 6 : 4 });
+        if (this.getClassSpec(2) === 'A') this.applyGlacioChafe(m, 2);
+        this.dealDamageToMob(m, mult * laserMult, 0.35, 0.3, { skillId: 'c_basic_courtesy', isProc: true });
+      });
+    }
+
+    updatePrisms(dt, map) {
+      if (!this.prisms || this.prisms.length === 0) return;
+      const p = this.player;
+      const hasGown = this.getSignatureUniqueVal('uniq_crystal_gown') > 0;
+      for (let i = this.prisms.length - 1; i >= 0; i--) {
+        const pr = this.prisms[i];
+        pr.timer -= dt;
+        pr.angle = (pr.angle || 0) + dt * 2.4;
+        if (pr.timer <= 0 || this.isSpecSacrificed()) {
+          this.prisms.splice(i, 1);
+          continue;
+        }
+        if (hasGown) {
+          const a = this.time * 2.1 + (Math.PI * 2 * i) / Math.max(1, this.prisms.length);
+          pr.x = clamp(p.x + Math.cos(a) * 64, 36, map.width - 36);
+          pr.y = clamp(p.y + Math.sin(a) * 48 - 6, 36, map.height - 36);
+        }
+        pr.atkCd -= dt;
+        if (!map.safe && pr.atkCd <= 0) {
+          pr.atkCd = Math.max(0.42, 1.15 / (1 + this.stats.atkSpd * 0.65));
+          this.firePrismVolley(pr, 0.68);
+        }
+      }
+    }
+
+    onCarlottaBallisticShot(angle, target, skillId) {
+      const sr = this.player.secondaryResources;
+      sr.ballisticCount = (sr.ballisticCount || 0) + 1;
+      // 棱镜连射威能：每 3 次实弹射出追踪霜束
+      const pvVal = this.getAspectVal('c_asp_prism_volley');
+      if (pvVal > 0 && sr.ballisticCount % 3 === 0) {
+        const mt = target || this.findNearestMob(this.player.x, this.player.y, 380);
+        if (mt) {
+          this.spawnEffect('prism_beam', this.player.x, this.player.y, { tx: mt.x, ty: mt.y, color: '#38bdf8' });
+          this.applyGlacioChafe(mt, 1);
+          this.dealDamageToMob(mt, pvVal / 100, 0.35, 0.3, { skillId, isProc: true });
+        }
+      }
+      // 关键被动【致命优雅】：每第 4 发实弹免费追射 1 次必要性手段（LHC=0）
+      if (this.keystone === 'c_key_elegance' && sr.mobilityGraceTimer > 0 && sr.ballisticCount % 4 === 0 && target && dist(this.player.x, this.player.y, target.x, target.y) > 140) {
+        this.spawnEffect('cryo_shot', this.player.x, this.player.y, { tx: target.x, ty: target.y, color: '#a5f3fc', width: 5 });
+        this.dealDamageToMob(target, 1.45, 0.5, 0.3, { skillId: 'c_core_necessity', isProc: true });
+      }
+    }
+
+    fireSniperBeam(angle, mult, label, isProc = false, branch = null, isOmen = true) {
+      const p = this.player;
+      SFX.playSkill(isOmen ? 'blink' : 'kaitian');
+      const len = isOmen ? 460 : 420;
+      const w = isOmen ? 50 : 64;
+      this.spawnEffect('sniper_beam', p.x, p.y, { angle, length: len, width: w, color: isOmen ? '#e11d48' : '#38bdf8' });
+      this.screenShake = Math.max(this.screenShake, isOmen ? 7 : 8);
+
+      const hitBeam = (ang, mMult, procFlag) => {
+        const cos = Math.cos(ang), sin = Math.sin(ang);
+        this.mobs.slice().forEach(m => {
+          const dx = m.x - p.x, dy = m.y - p.y;
+          const proj = dx * cos + dy * sin;
+          const perp = Math.abs(-dx * sin + dy * cos);
+          if (proj >= -20 && proj <= len + m.radius && perp <= w * 0.62 + m.radius) {
+            if (isOmen && branch === 'A') {
+              this.applyDissolution(m, 5.0);
+              this.applyVulnerable(m, 5.0);
+              if (m.isBoss) this.applyControlOrStagger(m, 'stun', 0, 8);
+            }
+            if (!isOmen && !procFlag && this.player.secondaryResources.finaleReady) this.applyDissolution(m, 5.0);
+            const gCrit = (!isOmen && branch === 'B' && (m.dissolutionTimer > 0 || m.freezeTimer > 0)) ? 1.0 : 0;
+            this.dealDamageToMob(m, mMult, 1.2, 0.8, {
+              skillId: isOmen ? 'c_ult_fatal' : 'c_core_imminent',
+              isProc: procFlag,
+              extraCrit: gCrit,
+            });
+            if (!isOmen && branch === 'B' && !procFlag && (m.dissolutionTimer > 0 || m.freezeTimer > 0)) {
+              let cnt = 0;
+              this.mobs.slice().forEach(o => {
+                if (o.id !== m.id && cnt < 2 && dist(m.x, m.y, o.x, o.y) <= 210) {
+                  cnt++;
+                  this.spawnEffect('prism_beam', m.x, m.y, { tx: o.x, ty: o.y, color: '#a5f3fc' });
+                  this.dealDamageToMob(o, mMult * 0.55, 0.3, 0.2, { skillId: 'c_core_imminent', isProc: true });
+                }
+              });
+            }
+          }
+        });
+      };
+
+      hitBeam(angle, mult, isProc);
+
+      // 死兆双生之威能：召唤 2 道交叉晶体副弹道
+      const twinVal = this.getAspectVal('c_asp_twin_omen');
+      if (twinVal > 0 && !isProc) {
+        const subMult = mult * (twinVal / 100);
+        [-0.22, 0.22].forEach(off => {
+          this.spawnEffect('sniper_beam', p.x, p.y, { angle: angle + off, length: len * 0.88, width: 24, color: '#38bdf8' });
+          hitBeam(angle + off, subMult, true);
+        });
+      }
+    }
+
+    fireFatalFinale(angle, mult, branch, empowered) {
+      const p = this.player;
+      SFX.playSkill('kaitian');
+      this.spawnEffect('fatal_beam', p.x, p.y, { angle, length: 500, width: 110, color: '#e11d48' });
+      this.screenShake = Math.max(this.screenShake, 15);
+      this.hitStop = 0.05;
+      this.spawnFloatText(p.x, p.y - 58, '♛ 致死以终!', '#e11d48', 20, true);
+
+      const cos = Math.cos(angle), sin = Math.sin(angle);
+      const endX = p.x + cos * 380, endY = p.y + sin * 380;
+      const gCrit = (branch === 'B' && empowered) ? 1.0 : 0;
+      const bonusX = (branch === 'B' && empowered) ? 1.30 : 1.0;
+
+      this.mobs.slice().forEach(m => {
+        const dx = m.x - p.x, dy = m.y - p.y;
+        const proj = dx * cos + dy * sin;
+        const perp = Math.abs(-dx * sin + dy * cos);
+        const inLine = proj >= -25 && proj <= 500 + m.radius && perp <= 70 + m.radius;
+        const inEnd = dist(endX, endY, m.x, m.y) - m.radius <= 190;
+        if (inLine || inEnd) {
+          this.applyDissolution(m, 6.0);
+          if (branch === 'A' && m.isBoss) this.applyControlOrStagger(m, 'stun', 0, 24);
+          this.dealDamageToMob(m, mult * bonusX, 2.2, 1.2, { skillId: 'c_ult_fatal', extraCrit: gCrit });
+        }
+      });
+
+      // 关键被动【寂与亡·终幕美学】：终点再爆 65% 回响晶爆
+      if (this.keystone === 'c_key_finale') {
+        this.pendingAftershocks.push({ kind: 'finale_echo', timer: 0.35, x: endX, y: endY, radius: 195, mult: mult * 0.65 });
+      }
+      // 终幕回响威能：返还 30~50% 灵萃 + 4 晶质
+      const echoVal = this.getAspectVal('c_asp_finale_echo');
+      if (echoVal > 0) {
+        this.gainCrystals(4);
+        this.gainSubstance(Math.round(this.getSubstanceThreshold() * (echoVal / 100)));
+      }
+      // 死与舞 6s 增伤窗
+      if (this.getSignatureUniqueVal('uniq_last_dance') > 0) {
+        p.secondaryResources.deathDanceBuffTimer = 6.0;
+      }
+    }
+
+    castCarlottaSkill(skillId, sk, rankMult, branch, angle, target, map, inGunDance, freeDazzle) {
+      const p = this.player;
+      const sr = p.secondaryResources;
+      const tags = this.getEffectiveSkillTags(skillId);
+
+      // 消耗【终幕状态】的独立增伤判定（对技艺/终极生效）
+      let finaleMult = 1.0;
+      let consumedFinale = false;
+      if (sr.finaleReady && (tags.has('artifice') || tags.has('ultimate') || skillId === 'c_core_imminent')) {
+        finaleMult = 1.35 * (this.keystone === 'c_key_finale' ? 1.30 : 1.0);
+        consumedFinale = true;
+        sr.finaleReady = false;
+      }
+
+      // 轻盈步法：下 2 次 artifice +18%[x]
+      let waltzMult = 1.0;
+      if (sr.waltzArtificeCharges > 0 && tags.has('artifice')) {
+        sr.waltzArtificeCharges--;
+        waltzMult = 1.18;
+      }
+
+      const castMult = rankMult * finaleMult * waltzMult;
+
+      if (skillId === 'c_basic_silent') {
+        p.basicHitCount++;
+        const len = sk.range;
+        const tx = p.x + Math.cos(angle) * len, ty = p.y + Math.sin(angle) * len;
+        this.spawnEffect('cryo_shot', p.x, p.y, { tx, ty, color: '#e8f4ff', width: 4 });
+        const cos = Math.cos(angle), sin = Math.sin(angle);
+        const hits = this.mobs
+          .filter(m => {
+            const dx = m.x - p.x, dy = m.y - p.y;
+            const proj = dx * cos + dy * sin, perp = Math.abs(-dx * sin + dy * cos);
+            return proj >= 0 && proj <= len + m.radius && perp <= 24 + m.radius;
+          })
+          .sort((a, b) => dist(p.x, p.y, a.x, a.y) - dist(p.x, p.y, b.x, b.y))
+          .slice(0, 2); // 穿透首个目标最多打 2 敌
+        if (hits.length > 0) {
+          this.gainEnergy(sk.energyDelta + 4); // 强化节点第 2 枪回 +4 弹药
+          this.gainCrystals(1);
+          hits.forEach(m => {
+            if (branch === 'A' && p.basicHitCount % 3 === 0) this.applyDissolution(m, 4.0);
+            this.dealDamageToMob(m, sk.mult * castMult, 0.85, 0.85, { skillId, extraCrit: 0.04 });
+          });
+          if (branch === 'B') {
+            sr.eleganceStacks = Math.min(5, (sr.eleganceStacks || 0) + 1);
+            sr.eleganceTimer = 5.0;
+            this.recalcStats(false);
+          }
+        } else {
+          this.gainEnergy(Math.round(sk.energyDelta * 0.5));
+        }
+        this.onCarlottaBallisticShot(angle, target, skillId);
+        // 镜箔剧场 A 折射走廊：穿镜分裂弹
+        if (this.groundZones.some(z => z.kind === 'mirror_theater' && z.branch === 'A')) {
+          [-0.18, 0.18].forEach(off => {
+            this.projectiles.push({
+              x: p.x, y: p.y, vx: Math.cos(angle + off) * 760, vy: Math.sin(angle + off) * 760,
+              life: 0.45, radius: 14, mult: sk.mult * 0.65 * rankMult, color: '#a5f3fc',
+              hitIds: new Set(), skillId, isCryo: true,
+            });
+          });
+        }
+      } else if (skillId === 'c_basic_courtesy') {
+        sr.airborneTimer = Math.max(sr.airborneTimer || 0, 0.25); // 滞空规避地面伤害
+        let hitCount = 0;
+        const hitMap = new Map();
+        for (let i = 0; i < 5; i++) {
+          const a = angle + (i - 2) * 0.21;
+          this.projectiles.push({
+            x: p.x, y: p.y, vx: Math.cos(a) * 680, vy: Math.sin(a) * 680,
+            life: 0.34, radius: 14, mult: sk.mult * 0.42 * castMult, color: '#38bdf8',
+            hitIds: new Set(), skillId, applyChafe: branch === 'A' ? 1 : 0, isCryo: true,
+          });
+        }
+        // 即时近中距结算手感 + 晶质装填
+        this.mobs.slice().forEach(m => {
+          const d = dist(p.x, p.y, m.x, m.y) - m.radius;
+          if (d <= sk.range) {
+            const a = Math.atan2(m.y - p.y, m.x - p.x);
+            if (Math.abs(Math.atan2(Math.sin(a - angle), Math.cos(a - angle))) <= 0.55) {
+              hitCount++;
+              hitMap.set(m.id, (hitMap.get(m.id) || 0) + 1);
+            }
+          }
+        });
+        this.gainEnergy(sk.energyDelta);
+        this.gainCrystals(hitCount >= 2 ? 2 : 1); // 强化节点多弹命中额外 +1 晶质
+        if (branch === 'B' && hitCount >= 3) {
+          p.shield = Math.min(Math.round(this.stats.maxHp * 0.6), (p.shield || 0) + Math.round(this.stats.maxHp * 0.05));
+        }
+      } else if (skillId === 'c_core_necessity') {
+        const usedC = this.consumeCrystals(1);
+        const cx = target ? target.x : p.x + Math.cos(angle) * 240;
+        const cy = target ? target.y : p.y + Math.sin(angle) * 240;
+        const extraCrit = usedC > 0 ? 0.08 : 0;
+        let killed = false;
+        if (branch === 'A' && usedC > 0) {
+          this.spawnEffect('sniper_beam', p.x, p.y, { angle, length: 340, width: 30, color: '#a5f3fc' });
+          const cos = Math.cos(angle), sin = Math.sin(angle);
+          this.mobs.slice().forEach(m => {
+            const dx = m.x - p.x, dy = m.y - p.y;
+            const proj = dx * cos + dy * sin, perp = Math.abs(-dx * sin + dy * cos);
+            if (proj >= 0 && proj <= 340 + m.radius && perp <= 28 + m.radius) {
+              this.applyVulnerable(m, 4.0);
+              const alive = m.hp > 0;
+              this.dealDamageToMob(m, sk.mult * 1.15 * castMult, 1.0, 0.9, { skillId, extraCrit });
+              if (alive && m.hp <= 0) killed = true;
+            }
+          });
+        } else {
+          this.spawnEffect('cryo_shot', p.x, p.y, { tx: cx, ty: cy, color: '#a5f3fc', width: 7 });
+          this.spawnEffect('cryo_shatter', cx, cy, { radius: 78, color: '#38bdf8' });
+          this.mobs.slice().forEach(m => {
+            if (dist(cx, cy, m.x, m.y) - m.radius <= 78) {
+              const alive = m.hp > 0;
+              this.dealDamageToMob(m, sk.mult * castMult, 1.0, 0.9, { skillId, extraCrit });
+              if (alive && m.hp <= 0) killed = true;
+            }
+          });
+        }
+        if (branch === 'B' && killed) {
+          this.gainEnergy(10);
+          sr.bulletChainBuffTimer = 2.5;
+          this.recalcStats(false);
+        }
+        this.onCarlottaBallisticShot(angle, target, skillId);
+      } else if (skillId === 'c_core_dazzle') {
+        if (freeDazzle) sr.freeDazzleTimer = 0;
+        const usedC = this.consumeCrystals('all');
+        if (usedC >= 3) this.gainSubstance(20); // 强化节点额外 +20 灵萃
+        const tx = target ? target.x : p.x + Math.cos(angle) * 165;
+        const ty = target ? target.y : p.y + Math.sin(angle) * 165;
+        const radius = usedC >= 6 ? 165 : 138;
+        const dazzleMult = sk.mult * (1 + usedC * 0.18) * castMult;
+
+        // 0.35s 滞空后跃免疫地面红圈！（防顶墙：近边界向地图中心偏转）
+        sr.airborneTimer = Math.max(sr.airborneTimer || 0, 0.35);
+        let backAng = angle + Math.PI;
+        if (p.x < 100 || p.x > map.width - 100 || p.y < 100 || p.y > map.height - 100) {
+          backAng = Math.atan2(map.height * 0.5 - p.y, map.width * 0.5 - p.x);
+        }
+        const rx = clamp(p.x + Math.cos(backAng) * 72, 42, map.width - 42);
+        const ry = clamp(p.y + Math.sin(backAng) * 72, 42, map.height - 42);
+        this.afterimages.push({ x: p.x, y: p.y, facing: angle, alpha: 0.65, color: '#38bdf8' });
+        p.x = rx; p.y = ry;
+
+        SFX.playSkill('fire');
+        this.spawnEffect('dazzle_rain', tx, ty, { radius, color: '#38bdf8' });
+        this.screenShake = Math.max(this.screenShake, 7);
+        this.mobs.slice().forEach(m => {
+          if (dist(tx, ty, m.x, m.y) - m.radius <= radius) {
+            this.applyGlacioChafe(m, 1);
+            if (branch === 'A') {
+              this.applyDispersion(m, 1.8, 22);
+              this.applyDissolution(m, 5.0);
+            }
+            this.dealDamageToMob(m, dazzleMult, 1.2, 0.9, { skillId });
+          }
+        });
+        if (branch === 'B') {
+          this.groundZones.push({ kind: 'dazzle_mines', x: tx, y: ty, radius: 145, timer: 3.0, tick: 0.25, mult: 0.52 * rankMult, color: '#38bdf8' });
+        }
+        // 璀璨回响威能：满 6 晶质 0.6s 二次核爆
+        const echoVal = this.getAspectVal('c_asp_dazzle_echo');
+        if (echoVal > 0 && usedC >= 6) {
+          this.pendingAftershocks.push({ kind: 'dazzle_echo', timer: 0.6, x: tx, y: ty, radius: 165, mult: dazzleMult * (echoVal / 100) });
+        }
+      } else if (skillId === 'c_core_imminent') {
+        if (consumedFinale && branch === 'A') {
+          this.reduceNonUltimateCooldowns(4.0);
+          this.spawnFloatText(p.x, p.y - 52, '✦ 限制性策略 -4sCD!', '#a5f3fc', 14, true);
+        }
+        if (consumedFinale) p.unstoppableTimer = Math.max(p.unstoppableTimer, 1.2);
+        this.fireSniperBeam(angle, sk.mult * castMult, '末路见行', false, branch, false);
+        this.onCarlottaBallisticShot(angle, target, skillId);
+      } else if (skillId === 'c_mob_violence') {
+        SFX.playSkill('blink');
+        const startX = p.x, startY = p.y;
+        const destX = clamp(target && dist(p.x, p.y, target.x, target.y) <= sk.range + 40 ? target.x - Math.cos(angle) * Math.max(30, target.radius + 14) : p.x + Math.cos(angle) * 145, 42, map.width - 42);
+        const destY = clamp(target && dist(p.x, p.y, target.x, target.y) <= sk.range + 40 ? target.y - Math.sin(angle) * Math.max(30, target.radius + 14) : p.y + Math.sin(angle) * 145, 42, map.height - 42);
+        for (let i = 0; i < 4; i++) {
+          const frac = i / 4;
+          this.afterimages.push({ x: startX + (destX - startX) * frac, y: startY + (destY - startY) * frac, facing: angle, alpha: 0.6 - i * 0.1, color: '#e11d48' });
+        }
+        if (p.rootTimer <= 0) { p.x = destX; p.y = destY; } // 被定身也可原地踢击不卡死！
+        p.invulnTimer = Math.max(p.invulnTimer, 0.35);
+        sr.mobilityGraceTimer = 4.0;
+        sr.freeDazzleTimer = 3.0; // 开启 3s 0 弹药示我璀璨二段窗！
+        this.gainEnergy(sk.energyDelta);
+        this.gainCrystals(2);
+        if (this.getSignatureUniqueVal('uniq_last_dance') > 0) sr.deathDanceBuffTimer = 6.0;
+        this.onCarlottaMobilityCleanse();
+
+        if (branch === 'A') {
+          p.freezeTimer = 0; p.rootTimer = 0; p.unstoppableTimer = Math.max(p.unstoppableTimer, 2.0);
+          this.pendingAftershocks.push({ kind: 'dazzle_echo', timer: 0.65, x: startX, y: startY, radius: 115, mult: 1.2 * rankMult });
+        }
+        this.spawnEffect('cryo_shatter', p.x, p.y, { radius: 110, color: '#e11d48' });
+        let interruptedBoss = false;
+        this.mobs.slice().forEach(m => {
+          if (dist(p.x, p.y, m.x, m.y) - m.radius <= 110) {
+            if (branch === 'B' && m.isBoss && m.casting) {
+              m.casting = null;
+              interruptedBoss = true;
+              this.applyDispersion(m, 1.8, 25);
+            } else {
+              this.applyDispersion(m, 1.8, 18);
+            }
+            this.applyDissolution(m, 4.5);
+            this.dealDamageToMob(m, sk.mult * castMult, 1.0, 0.9, { skillId });
+          }
+        });
+        if (interruptedBoss) {
+          sr.crystals = 6;
+          this.spawnFloatText(p.x, p.y - 54, '✦ 破绽截击! 瞬满6晶质!', '#fbbf24', 14, true);
+        }
+      } else if (skillId === 'c_mob_waltz') {
+        SFX.playSkill('blink');
+        let slideAng = angle + Math.PI * 0.5;
+        if (p.x < 100 || p.x > map.width - 100 || p.y < 100 || p.y > map.height - 100) {
+          slideAng = Math.atan2(map.height * 0.5 - p.y, map.width * 0.5 - p.x);
+        }
+        const sx = p.x, sy = p.y;
+        const dx = clamp(p.x + Math.cos(slideAng) * 145, 42, map.width - 42);
+        const dy = clamp(p.y + Math.sin(slideAng) * 145, 42, map.height - 42);
+        for (let i = 0; i < 4; i++) {
+          const frac = i / 4;
+          this.afterimages.push({ x: sx + (dx - sx) * frac, y: sy + (dy - sy) * frac, facing: angle, alpha: 0.58 - i * 0.1, color: '#a5f3fc' });
+        }
+        p.x = dx; p.y = dy;
+        p.freezeTimer = 0; p.rootTimer = 0;
+        p.invulnTimer = Math.max(p.invulnTimer, 0.35);
+        p.shield = Math.max(p.shield || 0, Math.round(this.stats.maxHp * 0.35));
+        sr.mobilityGraceTimer = 4.0;
+        this.gainEnergy(sk.energyDelta);
+        this.onCarlottaMobilityCleanse();
+        this.spawnEffect('shield_pulse', p.x, p.y, { radius: 85, color: '#a5f3fc' });
+
+        if (branch === 'A') {
+          this.mobs.filter(m => dist(p.x, p.y, m.x, m.y) <= 280).slice(0, 4).forEach(m => {
+            this.spawnEffect('prism_beam', p.x, p.y, { tx: m.x, ty: m.y, color: '#a5f3fc' });
+            this.applyVulnerable(m, 4.0);
+            this.dealDamageToMob(m, sk.mult * castMult, 0.5, 0.4, { skillId });
+          });
+        } else if (branch === 'B') {
+          sr.waltzArtificeCharges = 2;
+          this.recalcStats(false);
+        }
+      } else if (skillId === 'c_mast_theater') {
+        SFX.playSkill('halfmoon');
+        const tx = target ? target.x : p.x + Math.cos(angle) * 165;
+        const ty = target ? target.y : p.y + Math.sin(angle) * 165;
+        this.gainEnergy(sk.energyDelta);
+        this.gainCrystals(2);
+        this.gainSubstance(25);
+        this.groundZones.push({
+          kind: 'mirror_theater',
+          x: tx, y: ty, radius: 175, pullRadius: 230,
+          timer: 6.0, tick: 0.05, mult: sk.mult * castMult,
+          branch, followPlayer: this.getAspectVal('c_asp_mobile_curtain') > 0,
+          color: '#38bdf8',
+        });
+        this.spawnFloatText(tx, ty - 42, '🎭 镜箔剧场展开!', '#38bdf8', 15, true);
+      } else if (skillId === 'c_mast_closing') {
+        SFX.playSkill('blink');
+        // 强制优先锁定红名 Boss > 词缀精英 > 最近目标
+        const bestTgt = this.mobs.find(m => m.isBoss && dist(p.x, p.y, m.x, m.y) <= 460)
+          || this.mobs.find(m => m.isElite && dist(p.x, p.y, m.x, m.y) <= 440)
+          || target;
+        this.gainEnergy(sk.energyDelta);
+        if (bestTgt) {
+          sr.markedMobId = bestTgt.id;
+          sr.markedTimer = 6.0;
+          sr.markedCritCount = 0;
+          this.applyDissolution(bestTgt, 6.0);
+          this.spawnEffect('cryo_shot', p.x, p.y, { tx: bestTgt.x, ty: bestTgt.y, color: '#f43f5e', width: 6 });
+          this.spawnFloatText(bestTgt.x, bestTgt.y - bestTgt.radius - 26, '🎯 处决焦点锁定!', '#f43f5e', 14, true);
+          this.dealDamageToMob(bestTgt, sk.mult * castMult, 1.0, 0.8, { skillId });
+        }
+      } else if (skillId === 'c_ult_fatal') {
+        const hasCrown = this.getSignatureUniqueVal('uniq_mirror_crown') > 0;
+        if (!inGunDance) {
+          // 开幕！播放电影级 16:9 大招 Cut-in 横幅 + 进入 8 秒【枪花轮舞】！
+          const totalOmens = hasCrown ? 2 : 4;
+          sr.gunDanceMax = totalOmens;
+          sr.gunDanceShots = totalOmens + 1; // 前 N 发死兆 + 最后 1 发致死以终
+          sr.gunDanceTimer = 8.0;
+          sr.gunDanceShotCd = 0.22;
+          sr.gunDanceEmpowered = consumedFinale;
+          p.unstoppableTimer = Math.max(p.unstoppableTimer, 8.0);
+          p.shield = Math.max(p.shield || 0, Math.round(this.stats.maxHp * 0.35));
+          this.ultCutin = {
+            timer: 0.95, duration: 0.95, classId: 'carlotta',
+            title: '新浪潮时代 · 致死以终', sub: '「艺术，即是致死的优雅。」',
+            img: 'assets/carlotta_ult_cutin.jpg',
+          };
+          this.screenShake = Math.max(this.screenShake, 10);
+          this.spawnFloatText(p.x, p.y - 58, '♛ 新浪潮时代 · 枪花轮舞!', '#e11d48', 18, true);
+          // 开幕即射第 1 发死兆，爽感零延迟！
+          sr.gunDanceShots--;
+          const shotMult = sk.mult * (hasCrown ? 2.5 : 1.0) * (branch === 'B' && sr.gunDanceEmpowered ? 1.30 : 1.0) * castMult;
+          this.fireSniperBeam(angle, shotMult, '死兆', false, branch, true);
+        } else {
+          sr.gunDanceShots--;
+          if (sr.gunDanceShots > 0) {
+            const shotMult = sk.mult * (hasCrown ? 2.5 : 1.0) * (branch === 'B' && sr.gunDanceEmpowered ? 1.30 : 1.0) * rankMult;
+            this.fireSniperBeam(angle, shotMult, '死兆', false, branch, true);
+          } else {
+            sr.gunDanceTimer = 0;
+            this.fireFatalFinale(angle, sk.mult * 2.25 * rankMult, branch, sr.gunDanceEmpowered);
+            sr.gunDanceEmpowered = false;
+          }
+        }
+      } else if (skillId === 'c_ult_mirrors') {
+        SFX.playSkill('kaitian');
+        this.screenShake = Math.max(this.screenShake, 10);
+        this.spawnFloatText(p.x, p.y - 56, '💠 美或死 · 万镜崩塌!', '#38bdf8', 18, true);
+        if (branch === 'A') {
+          this.mobs.slice().forEach(m => {
+            if (dist(p.x, p.y, m.x, m.y) <= 340) this.applyDispersion(m, 2.5, 35);
+          });
+        }
+        this.groundZones.push({
+          kind: 'mirror_ring', x: p.x, y: p.y, radius: 280,
+          timer: 6.0, tick: 0.2, mult: sk.mult * 0.55 * castMult,
+          finalMult: sk.mult * 2.6 * castMult, branch, color: '#38bdf8',
+        });
+        const echoVal = this.getAspectVal('c_asp_finale_echo');
+        if (echoVal > 0) {
+          this.gainCrystals(4);
+          this.gainSubstance(Math.round(this.getSubstanceThreshold() * (echoVal / 100)));
+        }
+      }
+
+      return true;
+    }
+
+    onCarlottaMobilityCleanse() {
+      // 冷静后撤威能：清除身周 180 内一枚精英危险圈
+      if (this.getAspectVal('c_asp_calm_retreat') > 0 && this.hazards.length > 0) {
+        const idx = this.hazards.findIndex(h => dist(this.player.x, this.player.y, h.x, h.y) <= 180 + h.radius);
+        if (idx !== -1) {
+          const h = this.hazards.splice(idx, 1)[0];
+          this.spawnEffect('cryo_shatter', h.x, h.y, { radius: 48, color: '#4ade80' });
+          this.spawnFloatText(h.x, h.y - 18, '✦ 净化危险圈!', '#4ade80', 12, true);
+        }
+      }
     }
 
     // 状态施加辅助
@@ -1522,20 +2654,104 @@
     dealDamageToMob(mob, atkMult, cutMult = 1.0, lifestealMult = 1.0, opts = {}) {
       if (!mob || mob.hp <= 0) return;
       const st = this.stats;
+      const p = this.player;
       const isDragon = !!opts.isDragon;
       const isProc = !!opts.isProc;
+      const isDot = !!opts.isDot;
+      const skillId = opts.skillId || null;
       const extraCrit = opts.extraCrit || 0;
+      const tags = skillId ? this.getEffectiveSkillTags(skillId) : new Set();
+      if (isDragon) tags.add('dragon');
 
       const pen = this.getLevelPenalty(mob.lv);
-      const isCrit = Math.random() < Math.min(1, st.critRate + extraCrit);
-      const vulnMult = mob.vulnTimer > 0 ? (1.30 + st.statusDmg * 0.4) : 1.0;
-      const bossMult = (mob.isBoss || mob.isElite) ? (1 + st.bossDmgPct) : 1.0;
 
-      const rawAtk = st.atk * atkMult * bossMult * vulnMult * rand(0.92, 1.08);
-      const mitigated = Math.max(rawAtk * 0.16, rawAtk - mob.def * 0.62);
-      const physDmg = Math.round(mitigated * (isCrit ? st.critDmg : 1.0));
+      // 珂莱塔职业额外暴击与解离破甲计算
+      const sr = p.secondaryResources || {};
+      let classExtraCrit = 0;
+      let ignoreDef = opts.ignoreDefPct || 0;
+      if (mob.dissolutionTimer > 0) {
+        const dissIgnore = (this.isCarlotta() && this.getClassSpec(2) === 'B') ? 0.28 : 0.18;
+        ignoreDef = Math.max(ignoreDef, dissIgnore);
+      }
+      if (this.isCarlotta() && this.getClassSpec(1) === 'B' && tags.has('ballistic')) {
+        classExtraCrit += 0.10;
+      }
+
+      // D4 铁律：DoT 本体永不直接暴击或压制
+      const isCrit = !isDot && (Math.random() < Math.min(1, st.critRate + extraCrit + classExtraCrit));
+      const isVuln = mob.vulnTimer > 0;
+      const overlordForceOp = tags.has('core') && (p._castOverlordStacks || 0) >= 8 && this.getSignatureUniqueVal('uniq_overlord_bracer') > 0;
+      const isOverpower = !isDot && !isProc && (!!opts.guaranteedOverpower || overlordForceOp || Math.random() < 0.03);
+
+      // 1. D4 S11 平滑渐近护甲减伤曲线（取代线性减法）
+      const defRatio = this.calcArmorMitigation(mob.def, mob.lv, ignoreDef);
+
+      // 2. D4 2.0+ 单一大加算池 [+]（汇聚技能增伤/状态伤/对Boss伤/额外暴伤/压制生命+强固双增益）
+      let additivePool = 1.0;
+      if (tags.size > 0 && !tags.has('basic')) additivePool += st.skillDmg;
+      if (mob.isBoss || mob.isElite) additivePool += st.bossDmgPct;
+      if (isVuln || mob.bleedTimer > 0 || mob.shockTimer > 0 || mob.dissolutionTimer > 0 || (mob.chafeStacks || 0) > 0) additivePool += st.statusDmg;
+      if (tags.has('dragon')) additivePool += st.dragonPct;
+      if (isCrit) {
+        additivePool += st.bonusCritDmgAdditive;
+        if (this.isCarlotta() && sr.markedMobId === mob.id && sr.markedTimer > 0) additivePool += 0.45;
+      }
+      if (isOverpower) {
+        const baseHp = Math.max(1, st.baseHpAtLv || 250);
+        const bonusLifeRatio = Math.max(0, (p.hp - baseHp) / baseHp);
+        const fortifyRatio = Math.max(0, (p.fortify || 0) / baseHp);
+        additivePool += (st.overpowerDmg || 0) + (bonusLifeRatio + fortifyRatio) * 1.1;
+      }
+
+      // 3. 固定基础独立乘区 + 稀缺机制独立乘区 Π(1 + [x]_i)
+      let multX = 1.0;
+      if (isCrit) multX *= 1.50;
+      if (isVuln) multX *= 1.25;
+      if (isOverpower) multX *= 1.50;
+      if ((mob.staggerBrokenTimer || 0) > 0) multX *= 1.30; // Boss 共振失谐倒地破防独立乘区！
+      // 全职业通用威能独立乘区（御能大师 / 蓄势待发 / 傲慢屏障 / 心静如水）
+      const edgeVal = this.getAspectVal('u_asp_edgemaster');
+      if (edgeVal > 0 && !isProc) multX *= (1 + (edgeVal / 100) * clamp(p.energy / this.getMaxEnergy(), 0, 1));
+      const expVal = this.getAspectVal('u_asp_expectant');
+      if (expVal > 0 && tags.has('core') && (p._castExpectantStacks || 0) > 0) multX *= (1 + Math.min(expVal / 100, p._castExpectantStacks * 0.12));
+      const concVal = this.getAspectVal('u_asp_conceited');
+      if (concVal > 0 && p.shield > 0) multX *= (1 + concVal / 100);
+      const calmVal = this.getAspectVal('u_asp_inner_calm');
+      if (calmVal > 0 && ((sr.standStillTime || 0) > 0 || (sr.innerCalmGrace || 0) > 0)) {
+        multX *= (1 + Math.min(calmVal / 100, (sr.standStillTime || 0) * 0.08));
+      }
+
+      if (this.isCarlotta()) {
+        if (this.getClassSpec(2) === 'B' && isCrit && mob.dissolutionTimer > 0) multX *= 1.15;
+        if (this.getClassSpec(3) === 'B' && (tags.has('artifice') || tags.has('ultimate')) && (mob.hp < mob.maxHp * 0.40 || (mob.staggerBrokenTimer || 0) > 0)) multX *= 1.30;
+        const pierceArt = this.getAspectVal('c_asp_pierce_art');
+        if (pierceArt > 0 && tags.has('artifice') && mob.dissolutionTimer > 0 && isVuln) multX *= (1 + pierceArt / 100);
+        const closingExec = this.getAspectVal('c_asp_closing_exec');
+        if (closingExec > 0 && tags.has('ultimate') && (mob.hp < mob.maxHp * 0.45 || (mob.staggerBrokenTimer || 0) > 0)) multX *= (1 + closingExec / 100);
+        const prismLaser = this.getAspectVal('c_asp_prism_laser');
+        if (prismLaser > 0 && tags.has('crystal') && this.prisms && this.prisms.length >= 2) multX *= (1 + prismLaser / 100);
+        const lastDance = this.getSignatureUniqueVal('uniq_last_dance');
+        if (lastDance > 0 && tags.has('artifice') && (sr.deathDanceBuffTimer || 0) > 0) multX *= (1 + lastDance / 100);
+        const crimSignet = this.getSignatureUniqueVal('uniq_crimson_signet');
+        if (crimSignet > 0 && isCrit && mob.dissolutionTimer > 0 && (mob.chafeStacks || 0) > 0) multX *= (1 + crimSignet / 100);
+        if (this.keystone === 'c_key_elegance' && tags.has('ballistic') && (sr.mobilityGraceTimer || 0) > 0 && dist(p.x, p.y, mob.x, mob.y) > 140) multX *= 1.28;
+      } else {
+        if (this.getClassSpec(1) === 'B' && (tags.has('core') || tags.has('star'))) multX *= 1.18;
+        if (this.getClassSpec(3) === 'B' && this.isFortified() && p.hp >= st.maxHp * 0.80) multX *= 1.16;
+        const dragonCrown = this.getSignatureUniqueVal('uniq_dragon_crown');
+        if (dragonCrown > 0 && (this.dragon.active || this.isDragonSacrificed())) multX *= (1 + dragonCrown / 100);
+        const starPend = this.getSignatureUniqueVal('uniq_star_pendant');
+        if (starPend > 0 && (skillId === 'ult_kaitian' || skillId === 'core_fire')) {
+          this.applyVulnerable(mob, 5.0);
+          if (mob.hp < mob.maxHp * 0.45 || (mob.staggerBrokenTimer || 0) > 0) multX *= (1 + starPend / 100);
+        }
+        const ovBracer = this.getSignatureUniqueVal('uniq_overlord_bracer');
+        if (ovBracer > 0 && tags.has('core') && (p._castOverlordStacks || 0) > 0) multX *= (1 + p._castOverlordStacks * (ovBracer / 100));
+      }
+
+      const rawDmg = st.atk * atkMult * defRatio * additivePool * multX * rand(0.92, 1.08);
       const cutDmg = Math.round(st.cutDmg * cutMult * (isDragon ? 0.5 : 1.0));
-      const totalDmg = Math.max(1, Math.round((physDmg + cutDmg) * pen.dmgDealtMult));
+      const totalDmg = Math.max(1, Math.round((rawDmg + cutDmg) * pen.dmgDealtMult));
 
       if (mob.shield > 0) {
         const ab = Math.min(mob.shield, totalDmg);
@@ -1546,22 +2762,129 @@
       }
       mob.hitFlash = 0.13;
 
-      if (!isDragon && !isProc) SFX.playSlash(isCrit);
+      if (!isDragon && !isProc) SFX.playSlash(isCrit || isOverpower);
 
-      // 飘字（越级压制显示暗灰，易伤/暴击高亮）
-      const color = pen.suppressed ? '#94a3b8' : (isDragon ? '#5eead4' : (mob.vulnTimer > 0 ? '#c084fc' : (isCrit ? '#fbbf24' : '#f8fafc')));
-      const prefix = pen.suppressed ? '压制 ' : (isCrit ? '暴击 ' : '');
-      this.spawnFloatText(mob.x + rand(-16, 16), mob.y - mob.radius - 10, prefix + totalDmg.toLocaleString(), color, isCrit ? 18 : 13, isCrit);
+      // D4 规范飘字颜色：暴击+压制=炽橙、纯压制=浅蓝、易伤=紫、暴击=金
+      const color = pen.suppressed ? '#94a3b8'
+        : (isCrit && isOverpower ? '#f97316'
+        : (isOverpower ? '#38bdf8'
+        : (isDragon ? '#5eead4'
+        : (isVuln ? '#c084fc'
+        : (isCrit ? '#fbbf24' : '#f8fafc')))));
+      const prefix = pen.suppressed ? '压制 '
+        : (isCrit && isOverpower ? '暴压 '
+        : (isOverpower ? '压制 '
+        : (isCrit ? '暴击 ' : '')));
+      const fontSize = (isCrit && isOverpower) ? 20 : ((isCrit || isOverpower) ? 18 : 13);
+      this.spawnFloatText(mob.x + rand(-16, 16), mob.y - mob.radius - 10, prefix + totalDmg.toLocaleString(), color, fontSize, isCrit || isOverpower);
 
-      // 吸血
+      // 吸血 + 献祭·霸体强固叠强固
       const heal = Math.round(totalDmg * st.lifesteal * lifestealMult);
-      if (heal > 0 && this.player.hp < st.maxHp) {
-        this.player.hp = Math.min(st.maxHp, this.player.hp + heal);
+      if (heal > 0 && p.hp < st.maxHp) {
+        p.hp = Math.min(st.maxHp, p.hp + heal);
+      }
+      if (!isProc && !this.isCarlotta() && this.getClassSpec(3) === 'B') {
+        this.gainFortify(Math.round(st.maxHp * 0.025));
       }
 
-      // 机制联动触发
+      // 机制联动触发（统一经由 D4 幸运一击 rollLuckyHit，且 isProc 强制隔绝死循环）
       if (!isProc && mob.hp > 0) {
-        // 感电 + 暴击 -> 苍雷超载关键被动 / 感电爆裂
+        // 全职业通用命中联动：违抗铁壁 / 极速暴走 / 灾厄传染
+        if (this.getAspectVal('u_asp_disobedience') > 0) {
+          const prev = sr.disobedienceStacks || 0;
+          sr.disobedienceStacks = Math.min(12, prev + 1);
+          sr.disobedienceTimer = 4.0;
+          if (sr.disobedienceStacks !== prev) this.recalcStats(false);
+        }
+        if (isCrit && tags.has('core') && this.getAspectVal('u_asp_accelerating') > 0) {
+          const wasOff = (sr.accelTimer || 0) <= 0;
+          sr.accelTimer = 5.0;
+          if (wasOff) this.recalcStats(false);
+        }
+        const miseryVal = this.getAspectVal('u_asp_shared_misery');
+        if (miseryVal > 0 && this.isIcdReady('shared_misery') && (mob.vulnTimer > 0 || mob.bleedTimer > 0 || mob.shockTimer > 0 || mob.dissolutionTimer > 0 || (mob.chafeStacks || 0) > 0) && this.rollLuckyHit(skillId, miseryVal / 100, isProc)) {
+          this.setIcd('shared_misery', 1.5);
+          this.spawnEffect('blink_nova', mob.x, mob.y, { radius: 165, color: '#c084fc' });
+          this.mobs.slice().forEach(o => {
+            if (o.id !== mob.id && o.hp > 0 && dist(mob.x, mob.y, o.x, o.y) <= 165) {
+              if (mob.vulnTimer > 0) this.applyVulnerable(o, 4.0);
+              if (mob.bleedTimer > 0) this.applyBleed(o, mob.bleedDps || st.atk * 0.5, 4.0);
+              if (mob.shockTimer > 0) this.applyShock(o, 4.0);
+              if (mob.dissolutionTimer > 0) this.applyDissolution(o, 4.0, false);
+              if ((mob.chafeStacks || 0) > 0) o.chafeStacks = Math.min(5, (o.chafeStacks || 0) + 1);
+            }
+          });
+        }
+
+        // 漂泊战神新增威能/传世暗金联动：压制震地 / 龙魂共鸣 / 苍渊鸣雷古剑
+        if (!this.isCarlotta()) {
+          const opQuake = this.getAspectVal('aspect_overpower_quake');
+          if (isOverpower && opQuake > 0) {
+            this.spawnEffect('meteor_blast', mob.x, mob.y, { radius: 155, color: '#f97316' });
+            this.mobs.slice().forEach(o => {
+              if (dist(mob.x, mob.y, o.x, o.y) - o.radius <= 155) {
+                this.applyControlOrStagger(o, 'stun', 1.5, 16);
+                this.dealDamageToMob(o, opQuake / 100, 0.4, 0.3, { isProc: true });
+              }
+            });
+          }
+          const drFrenzy = this.getAspectVal('aspect_dragon_frenzy');
+          if (isCrit && drFrenzy > 0 && (this.dragon.active || p.overdriveTimer > 0) && this.isIcdReady('dragon_frenzy')) {
+            this.setIcd('dragon_frenzy', 0.5);
+            this.gainEnergy(drFrenzy);
+            if (p.dragonBuffTimer > 0) p.dragonBuffTimer = Math.min(10, p.dragonBuffTimer + 0.35);
+          }
+          const thBlade = this.getSignatureUniqueVal('uniq_thunder_blade');
+          if (isCrit && thBlade > 0 && mob.shockTimer > 0 && this.isIcdReady('thunder_blade')) {
+            this.setIcd('thunder_blade', 1.2);
+            this.spawnEffect('sky_thunder', mob.x, mob.y, { radius: 120, color: '#38bdf8' });
+            this.mobs.slice().forEach(o => {
+              if (dist(mob.x, mob.y, o.x, o.y) - o.radius <= 120) {
+                this.dealDamageToMob(o, thBlade / 100, 0.4, 0.3, { isProc: true });
+              }
+            });
+          }
+        }
+
+        // 珂莱塔专属命中联动（无限弹匣 / 歌剧安可 / 碎镜万华 / 镜向标记冰矛）
+        if (this.isCarlotta()) {
+          const encoreVal = this.getAspectVal('c_asp_opera_encore');
+          if (isCrit && encoreVal > 0 && (skillId === 'c_core_imminent' || skillId === 'c_core_dazzle') && this.isIcdReady('opera_encore') && Math.random() < encoreVal / 100) {
+            this.setIcd('opera_encore', 1.2);
+            this.gainCrystals(1);
+            this.gainSubstance(15);
+            this.spawnFloatText(p.x, p.y - 46, '🎭 歌剧安可 +1晶质', '#e11d48', 12, true);
+          }
+          const endlessVal = this.getAspectVal('c_asp_endless_mag');
+          if (endlessVal > 0 && tags.has('artifice') && mob.dissolutionTimer > 0 && this.rollLuckyHit(skillId, 0.25, isProc)) {
+            this.gainEnergy(endlessVal);
+            this.gainCrystals(2);
+            this.spawnFloatText(p.x, p.y - 44, `✦ 无限弹匣 +${endlessVal}弹`, '#38bdf8', 12, false);
+          }
+          if (isCrit && tags.has('crystal') && this.keystone === 'c_key_kaleido') {
+            let cnt = 0;
+            this.mobs.slice().forEach(o => {
+              if (o.id !== mob.id && cnt < 3 && dist(mob.x, mob.y, o.x, o.y) <= 175) {
+                cnt++;
+                this.spawnEffect('prism_beam', mob.x, mob.y, { tx: o.x, ty: o.y, color: '#a5f3fc' });
+                this.applyGlacioChafe(o, 1);
+                this.dealDamageToMob(o, 0.55, 0.2, 0.2, { skillId, isProc: true });
+              }
+            });
+          }
+          if (isCrit && sr.markedMobId === mob.id && sr.markedTimer > 0 && this.getSkillBranch('c_mast_closing') === 'A') {
+            sr.markedCritCount = (sr.markedCritCount || 0) + 1;
+            if (sr.markedCritCount % 3 === 0) {
+              this.spawnEffect('cryo_shatter', mob.x, mob.y, { radius: 72, color: '#f43f5e' });
+              this.mobs.slice().forEach(o => {
+                if (dist(mob.x, mob.y, o.x, o.y) - o.radius <= 72) {
+                  this.dealDamageToMob(o, 1.15, 0.3, 0.2, { skillId: 'c_mast_closing', isProc: true });
+                }
+              });
+            }
+          }
+        }
+        // 感电 + 暴击 -> 苍雷超载关键被动
         if (isCrit && mob.shockTimer > 0) {
           if (this.keystone === 'key_thunder_lord') {
             this.reduceAllCooldowns(0.65);
@@ -1571,16 +2894,16 @@
             });
           }
         }
-        // 九霄连锁暗金威能
+        // 九霄连锁暗金威能（经由幸运一击归一化）
         const chainVal = this.getAspectVal('aspect_chain_arc');
-        if (chainVal > 0 && mob.shockTimer > 0 && Math.random() < 0.45) {
+        if (chainVal > 0 && mob.shockTimer > 0 && this.rollLuckyHit(skillId, 0.65, isProc)) {
           this.triggerChainLightning(mob, chainVal / 100);
           this.reduceAllCooldowns(0.35);
         }
-        // 血爆连锁暗金威能
+        // 血爆连锁暗金威能（ICD 1.2s）
         const bleedDetVal = this.getAspectVal('aspect_bleed_detonate');
-        if (bleedDetVal > 0 && isCrit && mob.bleedTimer > 0 && this.player.bleedDetonateCd <= 0) {
-          this.player.bleedDetonateCd = 1.2;
+        if (bleedDetVal > 0 && isCrit && mob.bleedTimer > 0 && p.bleedDetonateCd <= 0) {
+          p.bleedDetonateCd = 1.2;
           this.spawnEffect('blood_nova', mob.x, mob.y, { radius: 145, color: '#f43f5e' });
           this.mobs.slice().forEach(o => {
             if (dist(mob.x, mob.y, o.x, o.y) - o.radius <= 145) {
@@ -1589,9 +2912,9 @@
             }
           });
         }
-        // 麻痹戒效
-        if (this.hasSpecialEffect('paralyze') && Math.random() < 0.12) {
-          mob.stunTimer = Math.max(mob.stunTimer, mob.isBoss ? 0.8 : 1.5);
+        // 麻痹戒效（经由幸运一击归一化 + Boss 转踉跄）
+        if (this.hasSpecialEffect('paralyze') && this.rollLuckyHit(skillId, 0.28, isProc)) {
+          this.applyControlOrStagger(mob, 'stun', 1.5, 14);
           this.spawnEffect('paralyze_ring', mob.x, mob.y, { radius: mob.radius + 16, color: '#38bdf8' });
         }
       }
@@ -1669,6 +2992,37 @@
       // 精英【熔火】词缀：死后 1.55 秒原地点燃高伤熔火自爆！
       if (mob.isElite && mob.affixes && mob.affixes.includes('molten')) {
         this.hazards.push({ kind: 'molten', x: mob.x, y: mob.y, radius: 110, timer: 1.55, duration: 1.55, dmg: mob.atk * 2.1, color: '#fb923c' });
+      }
+
+      // 威能【碎霜连环】：击杀带霜渐敌人引爆寒霜新星
+      if (this.isCarlotta() && (mob.chafeStacks || 0) > 0) {
+        const shatVal = this.getAspectVal('c_asp_shatter_nova');
+        if (shatVal > 0 && this.isIcdReady('shatter_nova')) {
+          this.setIcd('shatter_nova', 0.8);
+          this.spawnEffect('cryo_shatter', mob.x, mob.y, { radius: 145, color: '#a5f3fc' });
+          this.mobs.slice().forEach(o => {
+            if (dist(mob.x, mob.y, o.x, o.y) - o.radius <= 145) {
+              o.chafeTimer = Math.max(o.chafeTimer || 0, 5.5);
+              o.chafeStacks = Math.min(5, (o.chafeStacks || 0) + 2);
+              this.dealDamageToMob(o, shatVal / 100, 0.3, 0.25, { skillId: 'c_basic_courtesy', isProc: true });
+            }
+          });
+        }
+      }
+
+      // 珂莱塔【致辞·霜晶狙镜 B 连锁悬赏】：标记死亡自动传染并返还 50% CD
+      if (this.isCarlotta() && p.secondaryResources && p.secondaryResources.markedMobId === mob.id && this.getSkillBranch('c_mast_closing') === 'B') {
+        if (p.skillCds.c_mast_closing > 0) p.skillCds.c_mast_closing *= 0.5;
+        const nextTgt = this.findNearestMob(mob.x, mob.y, 420);
+        if (nextTgt) {
+          p.secondaryResources.markedMobId = nextTgt.id;
+          p.secondaryResources.markedTimer = 6.0;
+          this.applyDissolution(nextTgt, 5.0);
+          this.spawnFloatText(nextTgt.x, nextTgt.y - nextTgt.radius - 20, '🎯 连锁悬赏!', '#f43f5e', 13, true);
+        } else {
+          p.secondaryResources.markedMobId = null;
+          p.secondaryResources.markedTimer = 0;
+        }
       }
 
       // 超频永动威能：杀精英缩减终极技冷却
@@ -1859,9 +3213,46 @@
       }
       const cloneVal = this.getAspectVal('aspect_blink_echo');
       if (cloneVal > 0) this.spawnShadowClone(startX, startY, dir, cloneVal / 100);
-      p.x = destX; p.y = destY; p.dashCd = 2.0; p.invulnTimer = 0.35; p.rootTimer = 0;
+      p.x = destX; p.y = destY;
+      p.dashCd = (this.isCarlotta() && this.getAspectVal('c_asp_gun_waltz') > 0) ? 1.4 : 2.0;
+      p.invulnTimer = 0.35; p.rootTimer = 0;
+      const thStepVal = this.getAspectVal('aspect_thunder_step');
+      if (thStepVal > 0) this.triggerThunderStep(startX, startY, destX, destY, thStepVal / 100);
+      if (this.getAspectVal('u_asp_ghostwalker') > 0) {
+        p.secondaryResources.ghostTimer = 4.0;
+        this.recalcStats(false);
+        this.mobs.slice().forEach(m => {
+          if (dist(p.x, p.y, m.x, m.y) - m.radius <= 115) {
+            this.applyVulnerable(m, 4.0);
+            if (!m.isBoss) {
+              const away = Math.atan2(m.y - p.y, m.x - p.x);
+              m.x += Math.cos(away) * 48; m.y += Math.sin(away) * 48;
+            }
+          }
+        });
+      }
+      if (this.isCarlotta()) {
+        const sr = p.secondaryResources;
+        sr.mobilityGraceTimer = 4.0;
+        if (this.getAspectVal('c_asp_gun_waltz') > 0) this.gainCrystals(1);
+        this.onCarlottaMobilityCleanse();
+      }
       SFX.playSkill('blink');
       return true;
+    }
+
+    triggerThunderStep(sx, sy, ex, ey, mult) {
+      for (let i = 0; i < 3; i++) {
+        const frac = (i + 0.5) / 3;
+        const tx = sx + (ex - sx) * frac, ty = sy + (ey - sy) * frac;
+        this.spawnEffect('sky_thunder', tx, ty, { radius: 85, color: '#38bdf8' });
+        this.mobs.slice().forEach(m => {
+          if (dist(tx, ty, m.x, m.y) - m.radius <= 85) {
+            this.applyShock(m, 4.5);
+            this.dealDamageToMob(m, mult, 0.3, 0.3, { isProc: true });
+          }
+        });
+      }
     }
 
     getWeaponGlowColor() {
@@ -1899,6 +3290,103 @@
       if (p.siphonBuffTimer > 0) p.siphonBuffTimer = Math.max(0, p.siphonBuffTimer - dt);
       if (p.bleedDetonateCd > 0) p.bleedDetonateCd = Math.max(0, p.bleedDetonateCd - dt);
       if (p.swingAnim > 0) p.swingAnim = Math.max(0, p.swingAnim - dt * 4.2);
+
+      // 通用 ICD 递减与强固脱战衰减
+      if (p.icds) {
+        Object.keys(p.icds).forEach(k => { if (p.icds[k] > 0) p.icds[k] = Math.max(0, p.icds[k] - dt); });
+      }
+      if (this.ultCutin) {
+        this.ultCutin.timer -= dt;
+        if (this.ultCutin.timer <= 0) this.ultCutin = null;
+      }
+      if (p.secondaryResources) {
+        const sr = p.secondaryResources;
+        if (sr.gunDanceShotCd > 0) sr.gunDanceShotCd = Math.max(0, sr.gunDanceShotCd - dt);
+        if (sr.gunDanceTimer > 0) {
+          sr.gunDanceTimer = Math.max(0, sr.gunDanceTimer - dt);
+          if (sr.gunDanceTimer === 0) { sr.gunDanceShots = 0; sr.gunDanceEmpowered = false; this.recalcStats(false); }
+        }
+        if (sr.freeDazzleTimer > 0) sr.freeDazzleTimer = Math.max(0, sr.freeDazzleTimer - dt);
+        if (sr.airborneTimer > 0) sr.airborneTimer = Math.max(0, sr.airborneTimer - dt);
+        if (sr.eleganceTimer > 0) {
+          sr.eleganceTimer = Math.max(0, sr.eleganceTimer - dt);
+          if (sr.eleganceTimer === 0 && sr.eleganceStacks > 0) { sr.eleganceStacks = 0; this.recalcStats(false); }
+        }
+        if (sr.mobilityGraceTimer > 0) {
+          sr.mobilityGraceTimer = Math.max(0, sr.mobilityGraceTimer - dt);
+          if (sr.mobilityGraceTimer === 0) this.recalcStats(false);
+        }
+        if (sr.deathDanceBuffTimer > 0) sr.deathDanceBuffTimer = Math.max(0, sr.deathDanceBuffTimer - dt);
+        if (sr.bulletChainBuffTimer > 0) {
+          sr.bulletChainBuffTimer = Math.max(0, sr.bulletChainBuffTimer - dt);
+          if (sr.bulletChainBuffTimer === 0) this.recalcStats(false);
+        }
+        if (sr.markedTimer > 0) {
+          sr.markedTimer = Math.max(0, sr.markedTimer - dt);
+          const gmVal = this.getAspectVal('c_asp_glacio_mark');
+          if (gmVal > 0 && sr.markedMobId && !map.safe) {
+            sr.glacioMarkTick = (sr.glacioMarkTick || 0) - dt;
+            if (sr.glacioMarkTick <= 0) {
+              sr.glacioMarkTick = 0.85;
+              const mk = this.getMobById(sr.markedMobId);
+              if (mk && mk.hp > 0) {
+                this.spawnEffect('cryo_shatter', mk.x, mk.y, { radius: 68, color: '#f43f5e' });
+                this.applyGlacioChafe(mk, 1);
+                this.dealDamageToMob(mk, gmVal / 100, 0.3, 0.25, { skillId: 'c_mast_closing', isProc: true });
+              }
+            }
+          }
+          if (sr.markedTimer === 0) sr.markedMobId = null;
+        }
+        // 全职业通用威能计时器 + 赤月不灭神铠周期血爆
+        if (sr.disobedienceTimer > 0) {
+          sr.disobedienceTimer = Math.max(0, sr.disobedienceTimer - dt);
+          if (sr.disobedienceTimer === 0 && sr.disobedienceStacks > 0) { sr.disobedienceStacks = 0; this.recalcStats(false); }
+        }
+        if (sr.accelTimer > 0) {
+          sr.accelTimer = Math.max(0, sr.accelTimer - dt);
+          if (sr.accelTimer === 0) this.recalcStats(false);
+        }
+        if (sr.mightTimer > 0) sr.mightTimer = Math.max(0, sr.mightTimer - dt);
+        if (sr.ghostTimer > 0) {
+          sr.ghostTimer = Math.max(0, sr.ghostTimer - dt);
+          if (sr.ghostTimer === 0) this.recalcStats(false);
+        }
+        const movingNow = Math.hypot(p.vx, p.vy) > 12;
+        if (movingNow) {
+          if (sr.innerCalmGrace > 0) sr.innerCalmGrace = Math.max(0, sr.innerCalmGrace - dt);
+          else sr.standStillTime = 0;
+        } else {
+          sr.standStillTime = Math.min(4.0, (sr.standStillTime || 0) + dt);
+          sr.innerCalmGrace = 1.5;
+        }
+        const bPlateVal = this.getSignatureUniqueVal('uniq_blood_plate');
+        if (bPlateVal > 0 && !map.safe && p.fortify > 0) {
+          sr.bloodPlateCd = (sr.bloodPlateCd || 5.0) - dt;
+          if (sr.bloodPlateCd <= 0) {
+            sr.bloodPlateCd = 5.0;
+            const pulseDmg = Math.max(10, Math.round(p.fortify * (bPlateVal / 100)));
+            this.spawnEffect('blood_nova', p.x, p.y, { radius: 170, color: '#f43f5e' });
+            this.mobs.slice().forEach(m => {
+              if (dist(p.x, p.y, m.x, m.y) - m.radius <= 170) {
+                this.applyBleed(m, this.stats.atk * 0.65, 4.0);
+                this.applyRawTrueDamage(m, pulseDmg);
+              }
+            });
+          }
+        }
+      }
+      if (p.fortifyDecayDelay > 0) p.fortifyDecayDelay = Math.max(0, p.fortifyDecayDelay - dt);
+      else if (p.fortify > 0) p.fortify = Math.max(0, p.fortify - this.stats.maxHp * 0.03 * dt);
+
+      // 第三灵契 A【协战·护主龙鳞】：每 7s 自动赋予 18% 屏障
+      if (!this.isCarlotta() && this.getClassSpec(3) === 'A' && this.dragon && this.dragon.active) {
+        if (p.dragonAegisCd > 0) p.dragonAegisCd = Math.max(0, p.dragonAegisCd - dt);
+        else {
+          p.dragonAegisCd = 7.0;
+          p.shield = Math.max(p.shield, Math.round(this.stats.maxHp * 0.18));
+        }
+      }
 
       if (this.comboTimer > 0) {
         this.comboTimer = Math.max(0, this.comboTimer - dt);
@@ -1976,9 +3464,15 @@
 
       if (p.freezeTimer > 0) {
         p.vx = 0; p.vy = 0;
-        // 即使被冰冻，若装备了【霸王聚怪吼·铁壁圣盾】自动解控！
-        if (this.auto.enabled && !map.safe && this.hotbar.includes('def_shout') && this.getSkillBranch('def_shout') === 'B' && (p.skillCds.def_shout || 0) <= 0) {
-          this.castSkill('def_shout');
+        // 即使被冰冻，若装备了解控技则自动解控！
+        if (this.auto.enabled && !map.safe) {
+          if (this.hotbar.includes('def_shout') && this.getSkillBranch('def_shout') === 'B' && (p.skillCds.def_shout || 0) <= 0) {
+            this.castSkill('def_shout');
+          } else if (this.hotbar.includes('c_mob_waltz') && (p.skillCds.c_mob_waltz || 0) <= 0) {
+            this.castSkill('c_mob_waltz');
+          } else if (this.hotbar.includes('c_mob_violence') && this.getSkillBranch('c_mob_violence') === 'A' && (p.skillCds.c_mob_violence || 0) <= 0) {
+            this.castSkill('c_mob_violence');
+          }
         }
       } else if (manualMoving && canMove) {
         p.moveTarget = null;
@@ -2006,17 +3500,18 @@
         p.y = clamp(p.y + p.vy * dt, 36, map.height - 36);
       }
 
-      // 手动模式下近身自动用已装配的基础技挥砍
+      // 手动模式下近身自动用已装配的基础技攻击
       if (!this.auto.enabled && !map.safe && p.atkCd <= 0 && p.freezeTimer <= 0) {
-        const basicId = this.hotbar.find(id => id && D.ACTIVE_SKILL_MAP[id] && D.ACTIVE_SKILL_MAP[id].cluster === 'basic') || 'basic_slash';
+        const basicId = this.hotbar.find(id => id && D.ACTIVE_SKILL_MAP[id] && D.ACTIVE_SKILL_MAP[id].cluster === 'basic') || this.getDefaultBasicSkillId();
         const sk = D.ACTIVE_SKILL_MAP[basicId];
         const tgt = this.getMobById(p.targetId) || this.findNearestMob(p.x, p.y, sk.range + 20);
         if (tgt && dist(p.x, p.y, tgt.x, tgt.y) <= sk.range + tgt.radius) this.castSkill(basicId);
       }
 
-      // 更新主副青龙、影分身、飞行剑刃、地面领域、精英词缀预警、延迟余震
+      // 更新主副青龙、冰晶棱镜、影分身、飞行弹道、地面领域、精英词缀预警、延迟余震
       this.updateDragonEntity(this.dragon, dt, map, 0);
       if (this.dragon2.active) this.updateDragonEntity(this.dragon2, dt, map, Math.PI);
+      this.updatePrisms(dt, map);
       this.updateClones(dt, map);
       this.updateProjectiles(dt, map);
       this.updateGroundZones(dt, map);
@@ -2130,6 +3625,12 @@
       const ang = Math.atan2(target.y - p.y, target.x - p.x);
       p.facing = ang;
 
+      // 珂莱塔远程风筝与全轴技能循环 AI
+      if (this.isCarlotta()) {
+        this.updateCarlottaAutoAI(dt, map, canMove, target, d, ang);
+        return;
+      }
+
       // 4. 智能遍历玩家装配的 5 格技能栏
       if (this.auto.useSkills && p.freezeTimer <= 0) {
         const equippedSkills = this.hotbar.map(id => id && D.ACTIVE_SKILL_MAP[id]).filter(Boolean);
@@ -2154,7 +3655,7 @@
 
       // 5. 移动逼近并用已解锁的基础技产能量（兜底查找任意已解锁基础技）
       let basicSk = this.hotbar.map(id => id && D.ACTIVE_SKILL_MAP[id]).find(s => s && s.cluster === 'basic' && this.getSkillRank(s.id) > 0);
-      if (!basicSk) basicSk = D.ACTIVE_SKILLS.find(s => s.cluster === 'basic' && this.getSkillRank(s.id) > 0) || D.ACTIVE_SKILL_MAP.basic_slash;
+      if (!basicSk) basicSk = this.getClassSkills().find(s => s.cluster === 'basic' && this.getSkillRank(s.id) > 0) || D.ACTIVE_SKILL_MAP[this.getDefaultBasicSkillId()];
       const atkRange = Math.max(58, basicSk.range - 12) + target.radius;
 
       if (d > atkRange && canMove) {
@@ -2174,6 +3675,89 @@
       }
     }
 
+    updateCarlottaAutoAI(dt, map, canMove, target, d, ang) {
+      const p = this.player;
+      const sr = p.secondaryResources || {};
+
+      if (this.auto.useSkills && p.freezeTimer <= 0) {
+        // 1. 处于【枪花轮舞】时优先自动连续射出死兆 → 致死以终！
+        if (sr.gunDanceTimer > 0 && sr.gunDanceShots > 0 && (sr.gunDanceShotCd || 0) <= 0 && d <= 480) {
+          p.vx = 0; p.vy = 0;
+          this.castSkill('c_ult_fatal', ang);
+          return;
+        }
+        const eq = this.hotbar.map(id => id && D.ACTIVE_SKILL_MAP[id]).filter(Boolean);
+        // 2. 暴力美学后的 3s 0 弹药免费【示我璀璨】衔接！
+        if ((sr.freeDazzleTimer || 0) > 0 && eq.some(s => s.id === 'c_core_dazzle') && (p.skillCds.c_core_dazzle || 0) <= 0 && d <= 290) {
+          this.castSkill('c_core_dazzle', ang);
+          return;
+        }
+        // 3. 满灵萃终幕就绪：优先大招或【末路见行】刷全 CD！
+        if (sr.finaleReady) {
+          for (const id of ['c_ult_fatal', 'c_ult_mirrors', 'c_core_imminent']) {
+            const sk = eq.find(s => s.id === id);
+            if (sk && (p.skillCds[id] || 0) <= 0 && d <= sk.range + target.radius) {
+              this.castSkill(id, ang);
+              return;
+            }
+          }
+        }
+        // 4. 掌控/机动/终极技
+        for (const sk of eq) {
+          if (sk.cluster === 'basic' || sk.cluster === 'core') continue;
+          if ((p.skillCds[sk.id] || 0) > 0) continue;
+          if (sk.id === 'c_mob_waltz' && p.shield > this.stats.maxHp * 0.15 && d > 130) continue;
+          if (sk.id === 'c_mob_violence' && (d > sk.range + 20 || !canMove)) continue;
+          if (d <= sk.range + target.radius + 25) {
+            this.castSkill(sk.id, ang);
+            return;
+          }
+        }
+        // 5. 核心倾泻技（示我璀璨优先 3+ 晶质；必要性手段有弹即倾泻）
+        for (const sk of eq) {
+          if (sk.cluster !== 'core') continue;
+          if ((p.skillCds[sk.id] || 0) > 0) continue;
+          if (sk.id === 'c_core_dazzle' && (sr.crystals || 0) < 2 && (sr.freeDazzleTimer || 0) <= 0) continue;
+          const need = this.isTheaterDiscountActive() ? Math.round(-sk.energyDelta * 0.65) : -sk.energyDelta;
+          const free = (sk.id === 'c_core_imminent' && sr.finaleReady) || (sk.id === 'c_core_dazzle' && (sr.freeDazzleTimer || 0) > 0);
+          if ((free || p.energy >= need) && d <= sk.range + target.radius) {
+            this.castSkill(sk.id, ang);
+            return;
+          }
+        }
+      }
+
+      // 6. 远程走射风筝与基础技装填晶质（兜底回退基础技防发呆，近墙偏转地图中心防卡墙！）
+      let basicSk = this.hotbar.map(id => id && D.ACTIVE_SKILL_MAP[id]).find(s => s && s.cluster === 'basic' && this.getSkillRank(s.id) > 0);
+      if (!basicSk) basicSk = this.getClassSkills().find(s => s.cluster === 'basic' && this.getSkillRank(s.id) > 0) || D.ACTIVE_SKILL_MAP.c_basic_silent;
+      const maxRange = Math.max(150, basicSk.range - 20) + target.radius;
+      const minKiteDist = 115 + target.radius;
+
+      if (d > maxRange && canMove) {
+        p.vx = Math.cos(ang) * this.stats.moveSpeed;
+        p.vy = Math.sin(ang) * this.stats.moveSpeed;
+        p.walkPhase += dt * 11;
+      } else if (d < minKiteDist && canMove && p.atkCd > 0.08) {
+        let away = ang + Math.PI;
+        const nearWall = p.x < 100 || p.x > map.width - 100 || p.y < 100 || p.y > map.height - 100;
+        if (nearWall) away = Math.atan2(map.height * 0.5 - p.y, map.width * 0.5 - p.x);
+        p.vx = Math.cos(away) * this.stats.moveSpeed * 0.88;
+        p.vy = Math.sin(away) * this.stats.moveSpeed * 0.88;
+        p.walkPhase += dt * 11;
+      } else {
+        p.vx = 0; p.vy = 0;
+        if (d <= maxRange + 32 && p.atkCd <= 0 && p.freezeTimer <= 0) {
+          if (this.getSkillRank(basicSk.id) > 0) this.castSkill(basicSk.id, ang);
+          else {
+            p.atkCd = 0.48;
+            this.dealDamageToMob(target, 0.82, 0.8, 0.8);
+            this.gainEnergy(14);
+            this.gainCrystals(1);
+          }
+        }
+      }
+    }
+
     triggerShieldNova() {
       const p = this.player;
       this.spawnEffect('shield_pulse', p.x, p.y, { radius: 135, color: '#e6b35a' });
@@ -2183,6 +3767,8 @@
           if (!m.isBoss) {
             const away = Math.atan2(m.y - p.y, m.x - p.x);
             m.x += Math.cos(away) * 55; m.y += Math.sin(away) * 55;
+          } else {
+            this.applyControlOrStagger(m, 'stun', 0, 10);
           }
         }
       });
@@ -2199,14 +3785,32 @@
         goalX = target.x + Math.cos(orbitAng) * (target.radius + 54);
         goalY = target.y + Math.sin(orbitAng) * (target.radius + 54);
         if (dr.atkCd <= 0 && dist(dr.x, dr.y, target.x, target.y) < 200) {
-          dr.atkCd = 0.90;
-          const mult = 0.58 * (1 + this.stats.dragonPct);
+          // D4 S4 召唤物 100% 攻速继承（受第一灵契 A 强化）
+          const inheritSpd = this.getClassSpec(1) === 'A' ? (1 + this.stats.atkSpd * 0.65) : (1 + this.stats.atkSpd * 0.3);
+          dr.atkCd = Math.max(0.32, 0.90 / inheritSpd);
+          dr.hitCount = (dr.hitCount || 0) + 1;
+          const mult = 0.58; // dragonPct 统一在 dealDamageToMob 通过 dragon 标签结算
           if (this.getSkillBranch('mast_dragon') === 'A') {
             this.applyShock(target, 5.0);
             this.triggerChainLightning(target, mult * 0.78);
           } else {
             this.spawnEffect('dragon_lightning', dr.x, dr.y, { tx: target.x, ty: target.y, color: phaseOffset ? '#fbbf24' : '#5eead4' });
-            this.dealDamageToMob(target, mult, 0.5, 0.4, { isDragon: true });
+            this.dealDamageToMob(target, mult, 0.5, 0.4, { isDragon: true, isProc: true });
+          }
+          // 第一灵契 A：青龙每第 6 击引爆范围苍雷核爆（借鉴孟德恩之戒！）
+          if (this.getClassSpec(1) === 'A' && dr.hitCount % 6 === 0) {
+            this.spawnEffect('sky_thunder', target.x, target.y, { radius: 135, color: '#2dd4bf' });
+            this.mobs.slice().forEach(o => {
+              if (dist(target.x, target.y, o.x, o.y) - o.radius <= 135) {
+                this.dealDamageToMob(o, 1.55, 0.4, 0.3, { isDragon: true, isProc: true });
+              }
+            });
+          }
+          // 第二灵契 A：青龙命中回声痕能量并延长感电/易伤
+          if (this.getClassSpec(2) === 'A') {
+            this.gainEnergy(5);
+            if (target.shockTimer > 0) target.shockTimer = Math.min(8, target.shockTimer + 1.5);
+            if (target.vulnTimer > 0) target.vulnTimer = Math.min(8, target.vulnTimer + 1.5);
           }
         }
       } else {
@@ -2254,7 +3858,8 @@
           if (!pr.hitIds.has(m.id) && dist(pr.x, pr.y, m.x, m.y) <= pr.radius + m.radius) {
             pr.hitIds.add(m.id);
             if (pr.applyBleed) this.applyBleed(m, this.stats.atk * 0.55, 4.0);
-            this.dealDamageToMob(m, pr.mult, 0.4, 0.3, { isProc: true });
+            if (pr.applyChafe) this.applyGlacioChafe(m, pr.applyChafe);
+            this.dealDamageToMob(m, pr.mult, 0.4, 0.3, { skillId: pr.skillId || null, isProc: !pr.skillId });
           }
         });
       }
@@ -2267,9 +3872,31 @@
         z.timer -= dt;
         z.tick -= dt;
         if (z.followPlayer) { z.x = p.x; z.y = p.y; }
-        if (z.timer <= 0) { this.groundZones.splice(i, 1); continue; }
+        if (z.timer <= 0) {
+          // 美或死·万镜崩塌终结全屏核爆！
+          if (z.kind === 'mirror_ring' && !map.safe) {
+            let chafeConsumed = 0;
+            this.mobs.slice().forEach(m => {
+              if (dist(z.x, z.y, m.x, m.y) - m.radius <= 340 && (m.chafeStacks || 0) > 0) {
+                chafeConsumed += m.chafeStacks;
+                if (z.branch === 'B') m.chafeStacks = 0;
+              }
+            });
+            const collapseBonus = z.branch === 'B' ? (1 + Math.min(1.20, chafeConsumed * 0.12)) : 1.0;
+            this.spawnEffect('mirror_collapse', z.x, z.y, { radius: 340, color: '#a5f3fc' });
+            this.screenShake = Math.max(this.screenShake, 12);
+            this.hitStop = 0.04;
+            this.mobs.slice().forEach(m => {
+              if (dist(z.x, z.y, m.x, m.y) - m.radius <= 340) {
+                this.dealDamageToMob(m, (z.finalMult || 3.2) * collapseBonus, 1.8, 0.9, { skillId: 'c_ult_mirrors', isProc: true });
+              }
+            });
+          }
+          this.groundZones.splice(i, 1);
+          continue;
+        }
         if (!map.safe && z.tick <= 0) {
-          z.tick = 0.45;
+          z.tick = z.kind === 'dazzle_mines' ? 0.6 : 0.45;
           if (z.kind === 'vortex') {
             let pulled = 0;
             this.mobs.slice().forEach(m => {
@@ -2281,13 +3908,48 @@
               }
             });
             if (pulled > 0 && z.energyPerMob) this.gainEnergy(Math.min(25, pulled * z.energyPerMob * 0.4));
-          } else {
+          } else if (z.kind === 'mirror_theater') {
+            const chafePerTick = this.getAspectVal('c_asp_mobile_curtain') > 0 ? 2 : 1;
             this.mobs.slice().forEach(m => {
-              if (dist(z.x, z.y, m.x, m.y) - m.radius <= z.radius) {
-                if (z.kind === 'field' && z.branch === 'A') this.applyBleed(m, this.stats.atk * 0.5, 4.0);
-                this.dealDamageToMob(m, z.mult, 0.3, 0.25, { isProc: true });
+              const d = dist(z.x, z.y, m.x, m.y);
+              if (!m.isBoss && d <= (z.pullRadius || 230) && d > 36) {
+                const ang = Math.atan2(z.y - m.y, z.x - m.x);
+                m.x = clamp(m.x + Math.cos(ang) * 44, 40, map.width - 40);
+                m.y = clamp(m.y + Math.sin(ang) * 44, 40, map.height - 40);
+              }
+              if (d - m.radius <= z.radius) {
+                this.applyGlacioChafe(m, chafePerTick);
+                this.dealDamageToMob(m, z.mult, 0.25, 0.2, { skillId: 'c_mast_theater', isProc: true });
               }
             });
+          } else if (z.kind === 'dazzle_mines') {
+            this.spawnEffect('cryo_shatter', z.x, z.y, { radius: z.radius * 0.85, color: '#38bdf8' });
+            this.mobs.slice().forEach(m => {
+              if (dist(z.x, z.y, m.x, m.y) - m.radius <= z.radius) {
+                this.applyGlacioChafe(m, 1);
+                this.dealDamageToMob(m, z.mult, 0.2, 0.2, { skillId: 'c_core_dazzle', isProc: true });
+              }
+            });
+          } else if (z.kind === 'mirror_ring') {
+            this.mobs.slice().forEach(m => {
+              if (dist(z.x, z.y, m.x, m.y) - m.radius <= z.radius) {
+                this.applyGlacioChafe(m, 1);
+                this.dealDamageToMob(m, z.mult, 0.25, 0.2, { skillId: 'c_ult_mirrors', isProc: true });
+              }
+            });
+          } else {
+            let hitAnyField = false;
+            this.mobs.slice().forEach(m => {
+              if (dist(z.x, z.y, m.x, m.y) - m.radius <= z.radius) {
+                hitAnyField = true;
+                if (z.kind === 'field' && z.branch === 'A') this.applyBleed(m, this.stats.atk * 0.5, 4.0);
+                this.dealDamageToMob(m, z.mult, 0.3, 0.25, { skillId: z.kind === 'field' ? 'mast_field' : null, isProc: true });
+              }
+            });
+            if (hitAnyField && z.kind === 'field') {
+              z.tickCount = (z.tickCount || 0) + 1;
+              if (z.tickCount % 5 === 0) this.gainFortify(this.stats.maxHp * 0.04); // 剑阵强化节点
+            }
           }
         }
       }
@@ -2302,8 +3964,14 @@
           this.hazards.splice(i, 1);
           this.spawnEffect(h.kind === 'storm' ? 'sky_thunder' : 'boss_aoe', h.x, h.y, { radius: h.radius, color: h.color });
           if (dist(p.x, p.y, h.x, h.y) <= h.radius + 12) {
+            const isGroundFloor = h.kind === 'molten' || h.kind === 'frozen';
+            if (isGroundFloor && p.secondaryResources && (p.secondaryResources.airborneTimer || 0) > 0) {
+              this.spawnFloatText(p.x, p.y - 44, '✧ 滞空规避!', '#a5f3fc', 13, true);
+              continue;
+            }
             this.damagePlayer(h.dmg, h.kind === 'molten' ? '精英·熔火自爆' : (h.kind === 'frozen' ? '精英·冰冻脉冲' : '精英·雷暴风暴'), h.mobLv || this.player.lv);
-            if (h.kind === 'frozen' && p.unstoppableTimer <= 0 && !(p.shield > 0 && this.getAspectVal('aspect_shield_nova') > 0)) {
+            const shieldImmune = p.shield > 0 && (this.getAspectVal('aspect_shield_nova') > 0 || this.getAspectVal('c_asp_crystal_aegis') > 0);
+            if (h.kind === 'frozen' && p.unstoppableTimer <= 0 && !shieldImmune) {
               p.freezeTimer = Math.max(p.freezeTimer, 1.4);
               this.spawnFloatText(p.x, p.y - 48, '❄ 冰冻!', '#38bdf8', 15, true);
             }
@@ -2318,7 +3986,17 @@
         a.timer -= dt;
         if (a.timer <= 0) {
           this.pendingAftershocks.splice(i, 1);
-          this.fireKaitianBeam(a.angle, a.mult, '开天余震', false);
+          if (a.kind === 'dazzle_echo' || a.kind === 'finale_echo') {
+            this.spawnEffect('cryo_shatter', a.x, a.y, { radius: a.radius || 160, color: a.kind === 'finale_echo' ? '#e11d48' : '#a5f3fc' });
+            this.screenShake = Math.max(this.screenShake, 7);
+            this.mobs.slice().forEach(m => {
+              if (dist(a.x, a.y, m.x, m.y) - m.radius <= (a.radius || 160)) {
+                this.dealDamageToMob(m, a.mult, 0.5, 0.4, { skillId: a.kind === 'finale_echo' ? 'c_ult_fatal' : 'c_core_dazzle', isProc: true });
+              }
+            });
+          } else {
+            this.fireKaitianBeam(a.angle, a.mult, '开天余震', false);
+          }
         }
       }
     }
@@ -2332,20 +4010,30 @@
         if (m.atkCd > 0) m.atkCd -= dt;
         if (m.vulnTimer > 0) m.vulnTimer = Math.max(0, m.vulnTimer - dt);
         if (m.shockTimer > 0) m.shockTimer = Math.max(0, m.shockTimer - dt);
+        if (m.dissolutionTimer > 0) m.dissolutionTimer = Math.max(0, m.dissolutionTimer - dt);
+        if (m.dispersionTimer > 0) m.dispersionTimer = Math.max(0, m.dispersionTimer - dt);
+        if (m.chafeTimer > 0) {
+          m.chafeTimer = Math.max(0, m.chafeTimer - dt);
+          if (m.chafeTimer === 0) m.chafeStacks = 0;
+        }
 
-        // 流血持续掉血（每秒结算，鲜血狂潮可暴击！）
+        // 流血持续掉血（D4 DoT 规范：DoT 本体不直暴；鲜血狂潮按暴率触发离散直伤血爆！）
         if (m.bleedTimer > 0) {
           m.bleedTimer = Math.max(0, m.bleedTimer - dt);
           m._bleedTick = (m._bleedTick || 0) + dt;
           if (m._bleedTick >= 0.5) {
             m._bleedTick = 0;
-            const canCrit = this.keystone === 'key_bleed_boom' && Math.random() < this.stats.critRate;
-            const bDmg = Math.round(m.bleedDps * 0.5 * (1 + this.stats.statusDmg) * (canCrit ? this.stats.critDmg : 1));
+            const bDmg = Math.round(m.bleedDps * 0.5 * (1 + this.stats.statusDmg) * (m.vulnTimer > 0 ? 1.25 : 1));
             this.applyRawTrueDamage(m, bDmg);
+            if (m.hp > 0 && this.keystone === 'key_bleed_boom' && Math.random() < this.stats.critRate * 0.45) {
+              this.dealDamageToMob(m, 0.75, 0.2, 0.2, { isProc: true, extraCrit: 1.0 });
+            }
             if (m.hp <= 0) continue;
           }
         }
 
+        // Boss 共振失谐倒地计时（5 秒完全瘫痪 + 破防承伤）
+        if (m.staggerBrokenTimer > 0) { m.staggerBrokenTimer = Math.max(0, m.staggerBrokenTimer - dt); continue; }
         if (m.freezeTimer > 0) { m.freezeTimer = Math.max(0, m.freezeTimer - dt); continue; }
         if (m.stunTimer > 0) { m.stunTimer = Math.max(0, m.stunTimer - dt); continue; }
 
@@ -2378,7 +4066,8 @@
                 m.shield = m.maxShield || Math.round(m.maxHp * 0.32);
                 this.spawnEffect('shield_pulse', m.x, m.y, { radius: m.radius + 18, color: '#5eead4' });
               } else if (af === 'jailer' && d < 280) {
-                if (p.unstoppableTimer <= 0 && !(p.shield > 0 && this.getAspectVal('aspect_shield_nova') > 0)) {
+                const shieldImmune = p.shield > 0 && (this.getAspectVal('aspect_shield_nova') > 0 || this.getAspectVal('c_asp_crystal_aegis') > 0);
+                if (p.unstoppableTimer <= 0 && !shieldImmune) {
                   p.rootTimer = Math.max(p.rootTimer, 1.4);
                   this.spawnEffect('paralyze_ring', p.x, p.y, { radius: 42, color: '#c084fc' });
                   this.spawnFloatText(p.x, p.y - 48, '⛓ 精英禁锢!', '#c084fc', 14, true);
@@ -2425,20 +4114,43 @@
       if (p.invulnTimer > 0) { this.spawnFloatText(p.x, p.y - 40, '闪避!', '#5eead4', 13, false); return; }
 
       const pen = this.getLevelPenalty(mobLv);
-      let dmg = Math.max(1, Math.round((rawAtk * rand(0.9, 1.1) - this.stats.def * 0.62) * pen.dmgTakenMult));
+      // 1. D4 S11 平滑渐近护甲减伤曲线
+      const armorRatio = this.calcArmorMitigation(this.stats.def, mobLv);
+      let dmgFactor = 1.0;
 
-      // 各种减伤机制
-      if (p.siphonBuffTimer > 0) dmg = Math.round(dmg * 0.80);
-      if (this.dragon.active && this.getSkillBranch('mast_dragon') === 'B') dmg = Math.round(dmg * 0.72);
+      // 2. D4 多源减伤严格乘算递减 Π(1 - dr_i)，永不出现 100% 免疫
+      if (this.stats && this.stats.gearDrFactor < 1) dmgFactor *= this.stats.gearDrFactor;
+      if (this.isFortified()) dmgFactor *= (this.getSignatureUniqueVal('uniq_blood_plate') > 0 ? 0.76 : 0.85); // 强固态减伤（赤月不灭神铠 24%）
+      const mightVal = this.getAspectVal('u_asp_might');
+      if (mightVal > 0 && p.secondaryResources && (p.secondaryResources.mightTimer || 0) > 0) dmgFactor *= (1 - clamp(mightVal / 100, 0, 0.35));
+      if (p.siphonBuffTimer > 0) dmgFactor *= 0.80;
+      if (this.dragon.active && this.getSkillBranch('mast_dragon') === 'B') dmgFactor *= 0.72;
+      if (!this.isCarlotta() && this.dragon.active && this.getClassSpec(3) === 'A') dmgFactor *= 0.80; // 协战·护主龙鳞
       const fieldFollowVal = this.getAspectVal('aspect_field_follow');
       if (fieldFollowVal > 0 && this.groundZones.some(z => z.kind === 'field' && z.followPlayer)) {
-        dmg = Math.round(dmg * (1 - fieldFollowVal / 100));
+        dmgFactor *= (1 - clamp(fieldFollowVal / 100, 0, 0.50));
+      }
+      if (this.isCarlotta()) {
+        const calmDr = this.getAspectVal('c_asp_calm_retreat');
+        if (calmDr > 0 && p.secondaryResources && (p.secondaryResources.mobilityGraceTimer || 0) > 0) {
+          dmgFactor *= (1 - clamp(calmDr / 100, 0, 0.45));
+        }
+        const curtainDr = this.getAspectVal('c_asp_mobile_curtain');
+        if (curtainDr > 0 && this.groundZones.some(z => z.kind === 'mirror_theater' && z.followPlayer)) {
+          dmgFactor *= (1 - clamp(curtainDr / 100, 0, 0.45));
+        }
+        const gownVal = this.getSignatureUniqueVal('uniq_crystal_gown');
+        if (gownVal > 0 && this.prisms && this.prisms.length > 0) {
+          dmgFactor *= Math.pow(1 - clamp(gownVal / 100, 0, 0.12), this.prisms.length);
+        }
       }
       if (this.hasSpecialEffect('protect') && p.energy >= 8) {
-        dmg = Math.round(dmg * 0.72);
+        dmgFactor *= 0.72;
         p.energy = Math.max(0, p.energy - 8);
         this.spawnEffect('shield_pulse', p.x, p.y, { radius: 36, color: '#5eead4' });
       }
+
+      let dmg = Math.max(1, Math.round(rawAtk * rand(0.9, 1.1) * armorRatio * dmgFactor * pen.dmgTakenMult));
 
       if (p.shield > 0) {
         const ab = Math.min(p.shield, dmg);
@@ -2448,9 +4160,20 @@
       }
 
       p.hp -= dmg;
+      if (p.fortify > 0) p.fortify = Math.max(0, p.fortify - Math.round(dmg * 0.45));
       this.spawnFloatText(p.x + rand(-14, 14), p.y - 34, `-${dmg}`, '#f87171', 14, false);
 
       if (p.hp <= 0) {
+        // 传世暗金【莫塔里晶心裙】：碎裂 1 座棱镜抵挡致命一击（ICD 35s）
+        if (this.isCarlotta() && this.getSignatureUniqueVal('uniq_crystal_gown') > 0 && this.prisms && this.prisms.length > 0 && this.isIcdReady('crystal_gown_save')) {
+          this.setIcd('crystal_gown_save', 35);
+          this.prisms.pop();
+          p.hp = Math.round(this.stats.maxHp * 0.35);
+          p.invulnTimer = 1.6;
+          this.spawnEffect('cryo_shatter', p.x, p.y, { radius: 155, color: '#a5f3fc' });
+          this.spawnFloatText(p.x, p.y - 54, '💎 晶心裙碎镜抵死!', '#a5f3fc', 17, true);
+          return;
+        }
         if (this.hasSpecialEffect('revive') && p.reviveCd <= 0) {
           p.hp = this.stats.maxHp; p.reviveCd = 50; p.invulnTimer = 2.0;
           this.spawnEffect('level_up', p.x, p.y, { color: '#fbbf24', radius: 160 });
@@ -2481,6 +4204,8 @@
         dragon_laser: 0.34, chain_lightning: 0.30, sky_thunder: 0.38, blood_nova: 0.42,
         paralyze_ring: 0.35, shield_pulse: 0.36, boss_aoe: 0.46, mob_death: 0.34,
         heal_ring: 0.45, level_up: 0.85, enhance_burst: 0.65,
+        cryo_shot: 0.16, dazzle_rain: 0.48, sniper_beam: 0.36, fatal_beam: 0.62,
+        mirror_collapse: 0.58, prism_beam: 0.22, cryo_shatter: 0.36,
       };
       this.effects.push({ type, x, y, age: 0, duration: opts.duration || durations[type] || 0.35, ...opts });
     }
@@ -2503,13 +4228,14 @@
     }
 
     // ========================================================
-    // 存档、v3 旧存档检测与二选一迁移
+    // 存档、v4 旧存档检测与二选一平滑迁移
     // ========================================================
     exportSaveData() {
       return {
-        version: 3,
+        version: CURRENT_SAVE_VERSION,
         savedAt: Date.now(),
         player: {
+          classId: this.player.classId || 'rover_thunder',
           name: this.player.name, lv: this.player.lv, exp: this.player.exp,
           gold: this.player.gold, ore: this.player.ore,
           kills: this.player.kills, eliteKills: this.player.eliteKills,
@@ -2521,6 +4247,7 @@
         skillRanks: this.skillRanks,
         skillBranches: this.skillBranches,
         keystone: this.keystone,
+        classSpecs: this.classSpecs,
         hotbar: this.hotbar,
         codex: this.codex,
         transmog: this.transmog,
@@ -2534,9 +4261,126 @@
       };
     }
 
+    // ========================================================
+    // 多角色独立存档槽系统（最多 4 槽位，无缝兼容并自动接入老单档）
+    // ========================================================
+    readSlotsStore() {
+      try {
+        const raw = localStorage.getItem(SLOTS_STORE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.slots)) return parsed;
+        return null;
+      } catch (e) { return null; }
+    }
+
+    writeSlotsStore(store) {
+      try {
+        localStorage.setItem(SLOTS_STORE_KEY, JSON.stringify(store));
+        return true;
+      } catch (e) { return false; }
+    }
+
+    listSaveSlots() {
+      const store = this.readSlotsStore();
+      if (!store) return [];
+      return store.slots.map(s => {
+        const d = s.data || {};
+        const pl = d.player || {};
+        const cid = (pl.classId && D.CLASS_MAP[pl.classId]) ? pl.classId : 'rover_thunder';
+        const map = D.MAP_BY_ID[d.currentMapId] || D.MAPS[1];
+        return {
+          slotId: s.slotId,
+          classId: cid,
+          name: pl.name || D.CLASS_MAP[cid].name,
+          lv: pl.lv || 1,
+          kills: pl.kills || 0,
+          bossKills: pl.bossKills || 0,
+          mapName: map ? map.name : '比奇野外',
+          savedAt: d.savedAt || s.updatedAt || Date.now(),
+          active: s.slotId === this.activeSlotId,
+        };
+      });
+    }
+
+    createCharacterSlot(classId, customName = null) {
+      const store = this.readSlotsStore() || { activeSlotId: null, slots: [] };
+      if (store.slots.length >= MAX_CHAR_SLOTS) {
+        this.addLog(`最多支持 ${MAX_CHAR_SLOTS} 个独立角色存档槽，请先删除闲置角色！`, '#f87171');
+        return null;
+      }
+      // 切出前保存当前角色
+      if (this.activeSlotId) this.saveGame(true);
+
+      const slotId = nextId('slot');
+      this.activeSlotId = slotId;
+      this.resetState(classId, customName);
+      const snap = this.exportSaveData();
+      store.slots.push({ slotId, updatedAt: Date.now(), data: snap });
+      store.activeSlotId = slotId;
+      this.writeSlotsStore(store);
+      try { localStorage.setItem(SAVE_KEY, JSON.stringify(snap)); } catch (e) {}
+      this.emit('classChanged');
+      this.emit('inventoryChanged');
+      this.emit('skillTreeChanged');
+      return slotId;
+    }
+
+    switchCharacterSlot(slotId) {
+      const store = this.readSlotsStore();
+      if (!store) return false;
+      const target = store.slots.find(s => s.slotId === slotId);
+      if (!target || !target.data) return false;
+      if (this.activeSlotId && this.activeSlotId !== slotId) this.saveGame(true);
+      this.activeSlotId = slotId;
+      store.activeSlotId = slotId;
+      this.writeSlotsStore(store);
+      const res = this.loadGame(target.data, true);
+      if (res && res.loaded) {
+        this.saveGame(true);
+        this.emit('classChanged');
+        return true;
+      }
+      return false;
+    }
+
+    deleteCharacterSlot(slotId) {
+      const store = this.readSlotsStore();
+      if (!store) return false;
+      const idx = store.slots.findIndex(s => s.slotId === slotId);
+      if (idx === -1) return false;
+      store.slots.splice(idx, 1);
+      if (this.activeSlotId === slotId) {
+        this.activeSlotId = store.slots[0] ? store.slots[0].slotId : null;
+        store.activeSlotId = this.activeSlotId;
+        this.writeSlotsStore(store);
+        if (store.slots[0]) {
+          this.loadGame(store.slots[0].data, true);
+          this.emit('classChanged');
+        }
+      } else {
+        this.writeSlotsStore(store);
+      }
+      return true;
+    }
+
     saveGame(silent = true) {
       try {
-        localStorage.setItem(SAVE_KEY, JSON.stringify(this.exportSaveData()));
+        const snap = this.exportSaveData();
+        localStorage.setItem(SAVE_KEY, JSON.stringify(snap));
+        const store = this.readSlotsStore() || { activeSlotId: null, slots: [] };
+        if (!this.activeSlotId) {
+          this.activeSlotId = store.activeSlotId || nextId('slot');
+        }
+        const idx = store.slots.findIndex(s => s.slotId === this.activeSlotId);
+        if (idx !== -1) {
+          store.slots[idx].data = snap;
+          store.slots[idx].updatedAt = Date.now();
+        } else {
+          store.slots.push({ slotId: this.activeSlotId, updatedAt: Date.now(), data: snap });
+        }
+        store.activeSlotId = this.activeSlotId;
+        this.writeSlotsStore(store);
         if (!silent) this.addLog('存档已安全保存！', '#5eead4');
         return true;
       } catch (e) { return false; }
@@ -2549,36 +4393,42 @@
       } catch (e) { return null; }
     }
 
-    startFreshV3FromLegacy() {
+    startFreshV3FromLegacy(classId = 'rover_thunder') {
       try {
         const old = localStorage.getItem(SAVE_KEY);
         if (old) localStorage.setItem(BACKUP_KEY, old);
       } catch (e) {}
-      this.resetState();
+      this.activeSlotId = nextId('slot');
+      this.resetState(classId);
       this.saveGame(true);
-      this.addLog('✦ 已开启全新 v3.0 暗黑赛季档（旧版存档已备份在浏览器中）！', '#5eead4');
+      this.emit('classChanged');
+      this.addLog('✦ 已开启全新 v4.0 多职业赛季档（旧版存档已备份在浏览器中）！', '#5eead4');
     }
 
     migrateLegacySave(data) {
       if (!data || !data.player) return false;
       try { localStorage.setItem(BACKUP_KEY, JSON.stringify(data)); } catch (e) {}
+      const fromVer = data.version || 1;
+      const cid = (data.player.classId && D.CLASS_MAP[data.player.classId]) ? data.player.classId : 'rover_thunder';
 
-      this.resetState();
-      this.player.name = data.player.name || '漂泊战神';
+      this.resetState(cid, data.player.name || null);
       this.player.lv = clamp(data.player.lv || 1, 1, 120);
       this.player.exp = data.player.exp || 0;
       this.player.gold = data.player.gold || 500;
       this.player.ore = data.player.ore || 20;
       this.player.kills = data.player.kills || 0;
+      this.player.eliteKills = data.player.eliteKills || 0;
       this.player.bossKills = data.player.bossKills || 0;
+      this.player.bossPity = data.player.bossPity || 0;
 
-      // 保留部位强化等级、已解锁外观，重算旧装备以适配 v3 新平衡与新威能池
+      // 保留部位强化等级、已解锁外观，重算旧装备以适配 v4 新平衡与新威能池
       D.SLOTS.forEach(s => {
         if (data.slotEnhance && data.slotEnhance[s.key]) this.slotEnhance[s.key] = data.slotEnhance[s.key];
         const eq = data.equipped && data.equipped[s.key];
         if (eq) {
-          if (eq.rarity === 6 && (!eq.aspect || !D.ASPECT_MAP[eq.aspect.id])) {
-            const tpl = D.ASPECTS[randInt(0, D.ASPECTS.length - 1)];
+          if (eq.rarity === 6 && !eq.uniqueEffect && (!eq.aspect || !D.ASPECT_MAP[eq.aspect.id])) {
+            const classAsps = this.getClassAspects();
+            const tpl = classAsps[randInt(0, classAsps.length - 1)] || D.ASPECTS[0];
             eq.aspect = { id: tpl.id, val: randInt(tpl.min, tpl.max), imprinted: false };
           }
           eq.score = this.calcItemScore(eq);
@@ -2586,15 +4436,34 @@
         }
       });
 
-      // 旧背包过多旧暗金自动折算为金币与黑铁矿，保留最多 4 件最高阶暗金防爆包
+      if (fromVer >= 3) {
+        D.ACTIVE_SKILLS.forEach(s => {
+          this.skillRanks[s.id] = (data.skillRanks && data.skillRanks[s.id]) || 0;
+          this.skillBranches[s.id] = (data.skillBranches && data.skillBranches[s.id]) || null;
+        });
+        const defBasic = this.getDefaultBasicSkillId();
+        if (this.getSpentSkillPoints() === 0) this.skillRanks[defBasic] = 1;
+        this.keystone = (data.keystone && D.KEYSTONE_MAP[data.keystone]) ? data.keystone : null;
+        if (Array.isArray(data.hotbar) && data.hotbar.length === 5) this.hotbar = data.hotbar.slice();
+        if (data.codex && typeof data.codex === 'object') this.codex = Object.assign({}, data.codex);
+        if (data.transmog) this.transmog = Object.assign({ weapon: 'auto', armor: 'auto', helmet: 'auto' }, data.transmog);
+        if (data.unlockedAppearances) {
+          ['weapon', 'armor', 'helmet'].forEach(cat => {
+            if (Array.isArray(data.unlockedAppearances[cat])) data.unlockedAppearances[cat].forEach(id => this.unlockAppearance(cat, id));
+          });
+        }
+      }
+
       const oldBag = Array.isArray(data.bag) ? data.bag : [];
       let keptUniques = 0, bonusGold = 0, bonusOre = 0;
+      const maxKeepUniques = fromVer >= 3 ? 20 : 4;
       oldBag.sort((a, b) => (b.tier || 1) - (a.tier || 1)).forEach(it => {
         if (it.rarity === 6) {
-          if (keptUniques < 4) {
+          if (keptUniques < maxKeepUniques && this.bag.length < this.bagCap) {
             keptUniques++;
-            if (!it.aspect || !D.ASPECT_MAP[it.aspect.id]) {
-              const tpl = D.ASPECTS[randInt(0, D.ASPECTS.length - 1)];
+            if (!it.uniqueEffect && (!it.aspect || !D.ASPECT_MAP[it.aspect.id])) {
+              const classAsps = this.getClassAspects();
+              const tpl = classAsps[randInt(0, classAsps.length - 1)] || D.ASPECTS[0];
               it.aspect = { id: tpl.id, val: randInt(tpl.min, tpl.max), imprinted: false };
             }
             it.score = this.calcItemScore(it);
@@ -2612,28 +4481,60 @@
       this.player.ore += bonusOre;
 
       this.unlockedMapIdx = clamp(data.unlockedMapIdx || 1, 1, D.MAPS.length - 1);
+      if (!this.activeSlotId) this.activeSlotId = nextId('slot');
       this.recalcStats(true);
-      this.enterMap('biqi_wild', true);
+      this.enterMap(fromVer >= 3 && data.currentMapId && D.MAP_BY_ID[data.currentMapId] ? data.currentMapId : 'biqi_wild', true);
       this.saveGame(true);
-      this.addLog(`✦ 旧档已迁移至 v3.0！技能点已重置（可用 ${this.getAvailableSkillPoints()} 点），多余旧暗金已折算 +${bonusGold.toLocaleString()} 金币。`, '#5eead4');
+      this.addLog(
+        fromVer >= 3
+          ? `✦ 旧存档已无损迁入多角色 1 号槽位！现可随时在右上角【👥 角色/建号】体验全新职业「珂莱塔」！`
+          : `✦ 旧档已迁移至 v4.0 多职业 1 号槽位！技能点已重置（可用 ${this.getAvailableSkillPoints()} 点），多余旧暗金已折算 +${bonusGold.toLocaleString()} 金币。`,
+        '#5eead4'
+      );
+      this.emit('classChanged');
       this.emit('inventoryChanged');
       this.emit('skillTreeChanged');
       return true;
     }
 
-    loadGame(rawData = null) {
+    loadGame(rawData = null, skipOffline = false) {
       try {
-        const data = rawData || this.peekSavedData();
-        if (!data || !data.player) return null;
-        if (!rawData && (data.version || 1) < 3) {
+        let data = rawData;
+        if (!data) {
+          const store = this.readSlotsStore();
+          if (store && store.slots.length > 0) {
+            const active = store.slots.find(s => s.slotId === store.activeSlotId) || store.slots[0];
+            this.activeSlotId = active.slotId;
+            data = active.data;
+          } else {
+            const legacy = this.peekSavedData();
+            if (!legacy || !legacy.player) {
+              return { needsCharCreate: true };
+            }
+            if ((legacy.version || 1) < CURRENT_SAVE_VERSION) {
+              return { needsMigration: true, legacyData: legacy };
+            }
+            // v4 单档无损升级为多槽位 1 号槽！
+            this.activeSlotId = nextId('slot');
+            data = legacy;
+            this.writeSlotsStore({ activeSlotId: this.activeSlotId, slots: [{ slotId: this.activeSlotId, updatedAt: Date.now(), data }] });
+          }
+        }
+        if (!data || !data.player) return { needsCharCreate: true };
+        if (!rawData && (data.version || 1) < CURRENT_SAVE_VERSION) {
           return { needsMigration: true, legacyData: data };
         }
-        if (rawData && (data.version || 1) < 3) {
+        if (rawData && (data.version || 1) < CURRENT_SAVE_VERSION) {
           this.migrateLegacySave(data);
           return { loaded: true, offlineReport: null };
         }
 
+        const cid = (data.player.classId && D.CLASS_MAP[data.player.classId]) ? data.player.classId : 'rover_thunder';
+        this.resetState(cid, data.player.name || null);
         Object.assign(this.player, data.player);
+        this.player.classId = cid;
+        this.player.secondaryResources = this.createDefaultSecondaryResources();
+        this.player.icds = {};
         this.equipped = {};
         this.slotEnhance = {};
         D.SLOTS.forEach(s => {
@@ -2647,9 +4548,14 @@
           this.skillRanks[s.id] = (data.skillRanks && data.skillRanks[s.id]) || 0;
           this.skillBranches[s.id] = (data.skillBranches && data.skillBranches[s.id]) || null;
         });
-        if (this.getSpentSkillPoints() === 0) this.skillRanks.basic_slash = 1;
+        const defBasic = this.getDefaultBasicSkillId();
+        if (this.getSpentSkillPoints() === 0) this.skillRanks[defBasic] = 1;
         this.keystone = (data.keystone && D.KEYSTONE_MAP[data.keystone]) ? data.keystone : null;
-        this.hotbar = Array.isArray(data.hotbar) && data.hotbar.length === 5 ? data.hotbar.slice() : ['basic_slash', null, null, null, null];
+        this.classSpecs = { 1: null, 2: null, 3: null };
+        if (data.classSpecs && typeof data.classSpecs === 'object') {
+          [1, 2, 3].forEach(t => { if (data.classSpecs[t] === 'A' || data.classSpecs[t] === 'B') this.classSpecs[t] = data.classSpecs[t]; });
+        }
+        this.hotbar = Array.isArray(data.hotbar) && data.hotbar.length === 5 ? data.hotbar.slice() : [defBasic, null, null, null, null];
         this.codex = data.codex && typeof data.codex === 'object' ? Object.assign({}, data.codex) : {};
         this.transmog = Object.assign({ weapon: 'auto', armor: 'auto', helmet: 'auto' }, data.transmog || {});
         this.unlockedAppearances = { weapon: ['iron'], armor: ['novice'], helmet: ['none'] };
@@ -2669,14 +4575,15 @@
         this.enterMap(this.currentMapId, true);
 
         let offlineReport = null;
-        if (!rawData && data.savedAt) {
+        if (!rawData && !skipOffline && data.savedAt) {
           const elapsedSec = Math.floor((Date.now() - data.savedAt) / 1000);
           if (elapsedSec >= 60) offlineReport = this.applyOfflineProgress(Math.min(elapsedSec, 86400));
         }
+        this.emit('classChanged');
         this.emit('inventoryChanged');
         this.emit('skillTreeChanged');
         return { loaded: true, offlineReport };
-      } catch (e) { return null; }
+      } catch (e) { return { needsCharCreate: true }; }
     }
 
     applyOfflineProgress(seconds) {

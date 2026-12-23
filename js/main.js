@@ -11,10 +11,12 @@
   const renderer = new window.GameRenderer(canvas, minimap);
   const ui = new window.GameUI(engine);
 
-  // 尝试读取本地存档（检测旧版存档则弹出 v3.0 二选一迁移窗口）
+  // 尝试读取本地多角色存档（首次进入弹二选一建号大厅；旧版存档弹迁移弹窗）
   const loadRes = engine.loadGame();
   if (loadRes && loadRes.needsMigration) {
     ui.openModal('v3_migrate', loadRes.legacyData);
+  } else if (loadRes && loadRes.needsCharCreate) {
+    ui.openModal('char_select', { firstTime: true });
   } else if (loadRes && loadRes.loaded) {
     ui.buildSkillBar();
     ui.updateMuteBtn();
@@ -33,7 +35,7 @@
     keys[k] = true;
 
     if (k === 'escape') {
-      ui.closeModal();
+      if (ui.activeModal !== 'v3_migrate' && !ui.lockModal) ui.closeModal();
       return;
     }
     if (k === '1') engine.castHotbarSlot(0);

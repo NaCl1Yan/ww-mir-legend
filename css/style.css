@@ -433,7 +433,7 @@ input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--teal); c
 
   /* 顶部地图条移至角色栏正下方紧凑显示，绝不抢占底部空间 */
   .hud-top-center {
-    top: calc(max(10px, env(safe-area-inset-top)) + 84px);
+    top: calc(max(10px, env(safe-area-inset-top)) + 96px);
     left: 8px;
     transform: none;
     padding: 4px 9px;
@@ -544,4 +544,186 @@ input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--teal); c
   #btnToggleAuto { height: 42px !important; min-width: 52px !important; }
   .hud-bottom-right { display: flex; padding: 4px 6px; gap: 4px; }
   .nav-btn { width: 44px; height: 42px; }
+}
+
+/* ==================== 珂莱塔次级资源条（可塑晶质 + 灵萃）与技能亮显 ==================== */
+.sub-res-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  height: 12px;
+}
+.crystal-pips {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  flex-shrink: 0;
+}
+.crystal-pip {
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+  border: 1px solid rgba(148, 163, 184, 0.55);
+  background: rgba(15, 23, 42, 0.7);
+  transition: all 0.14s ease;
+}
+.crystal-pip.lit {
+  background: #38bdf8;
+  border-color: #e8f4ff;
+  box-shadow: 0 0 6px #38bdf8;
+}
+.substance-mini-wrap {
+  flex: 1;
+  height: 10px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  position: relative;
+  overflow: hidden;
+}
+.substance-mini-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #0284c7, #38bdf8, #a5f3fc);
+  transition: width 0.12s ease;
+}
+.substance-mini-fill.finale {
+  background: linear-gradient(90deg, #be123c, #e11d48, #fda4af);
+  box-shadow: 0 0 10px #e11d48;
+}
+.substance-mini-text {
+  position: absolute;
+  inset: 0;
+  font-size: 8px;
+  line-height: 9px;
+  text-align: center;
+  color: #f8fafc;
+  font-weight: 700;
+  text-shadow: 0 1px 2px #000;
+}
+.skill-slot.free-chain {
+  border-color: #e11d48 !important;
+  box-shadow: 0 0 12px rgba(225, 29, 72, 0.75), inset 0 0 10px rgba(56, 189, 248, 0.35);
+}
+
+/* ==================== 多角色独立存档大厅 & 二选一职业建号卡 ==================== */
+.char-slots-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.char-slot-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  background: rgba(14, 19, 30, 0.86);
+  border: 1.5px solid rgba(217, 184, 114, 0.25);
+  clip-path: var(--cut-sm);
+}
+.char-slot-card.active {
+  border-color: #5eead4;
+  background: rgba(16, 36, 44, 0.72);
+  box-shadow: 0 0 14px rgba(94, 234, 212, 0.18);
+}
+.char-slot-avatar {
+  width: 50px;
+  height: 50px;
+  object-fit: cover;
+  border: 1.5px solid var(--gold);
+  clip-path: var(--cut-sm);
+  flex-shrink: 0;
+}
+.class-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+}
+.class-pick-card {
+  position: relative;
+  border: 1.5px solid rgba(217, 184, 114, 0.32);
+  background: #0b101b;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  clip-path: var(--cut-sm);
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.class-pick-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--gold-bright);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+}
+.class-pick-card.carlotta:hover {
+  border-color: #38bdf8;
+  box-shadow: 0 10px 26px rgba(56, 189, 248, 0.22);
+}
+.class-pick-art {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 3.4;
+  max-height: 310px;
+  overflow: hidden;
+  background: #080c14;
+}
+.class-pick-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 15%;
+  display: block;
+}
+.class-pick-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(8,12,20,0.05) 35%, rgba(8,12,20,0.92) 96%);
+}
+.class-pick-overlay {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  z-index: 2;
+}
+.class-pick-emblem {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(217, 184, 114, 0.7);
+  object-fit: cover;
+  z-index: 2;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.7);
+}
+.class-pick-body {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+.class-pick-list {
+  margin: 0;
+  padding-left: 14px;
+  font-size: 11px;
+  line-height: 1.55;
+  color: #cbd5e1;
+}
+.class-name-input {
+  width: 100%;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(217, 184, 114, 0.35);
+  color: #f8fafc;
+  padding: 6px 8px;
+  font-size: 12px;
+  outline: none;
+}
+.class-name-input:focus { border-color: #5eead4; }
+
+@media (max-width: 720px) {
+  .class-pick-grid { grid-template-columns: 1fr; }
+  .class-pick-art { max-height: 250px; }
 }

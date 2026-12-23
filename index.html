@@ -15,7 +15,7 @@
     <!-- 左上角：漂泊战神角色状态面板 -->
     <div class="hud-top-left ww-panel">
       <div class="hero-avatar-wrap" id="btnOpenCharAvatar" title="点击打开角色与背包 (C)" style="cursor:pointer;">
-        <img src="assets/hero_portrait.jpg" alt="漂泊战神" />
+        <img id="hudAvatarImg" src="assets/hero_portrait.jpg" alt="漂泊战神" />
         <span class="hero-lv-badge" id="hudLv">Lv.1</span>
       </div>
       <div class="hero-info">
@@ -31,6 +31,7 @@
           <div class="bar-fill bar-mp" id="hudMpBar" style="width:40%"></div>
           <div class="bar-text" id="hudMpText">声痕能量 40 / 100</div>
         </div>
+        <div class="sub-res-row" id="hudSubResRow" style="display:none;"></div>
         <div class="bar-wrap exp-bar-wrap">
           <div class="bar-fill bar-exp" id="hudExpBar" style="width:0%"></div>
         </div>
@@ -70,6 +71,7 @@
       <div class="menu-toggle-wrap">
         <button class="ww-btn sm gold mobile-menu-btn" id="btnToggleMenu">☰ 功能菜单</button>
         <div class="top-actions" id="topActionsMenu">
+          <button class="ww-btn sm active" id="btnOpenCharSelect" title="多角色独立存档槽切换 / 新建角色">👥 角色/建号</button>
           <button class="ww-btn sm gold" id="btnOpenWardrobe" title="自由幻化武器/战甲光翼/头冠外观">✨ 幻化</button>
           <button class="ww-btn sm" id="btnBackCity" title="瞬间回比奇安全区休整">回比奇城</button>
           <button class="ww-btn sm" id="btnMute">🔊 音效开</button>
