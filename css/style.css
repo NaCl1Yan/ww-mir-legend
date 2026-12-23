@@ -431,9 +431,9 @@ input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--teal); c
   .bar-text { font-size: 9px; }
   .currency-row { font-size: 10px; gap: 8px; }
 
-  /* 顶部地图条移至角色栏正下方紧凑显示，绝不抢占底部空间 */
+  /* 顶部地图条移至角色栏正下方紧凑显示（为珂莱塔次级资源行预留空间，绝不遮挡金币行！） */
   .hud-top-center {
-    top: calc(max(10px, env(safe-area-inset-top)) + 96px);
+    top: calc(max(10px, env(safe-area-inset-top)) + 118px);
     left: 8px;
     transform: none;
     padding: 4px 9px;

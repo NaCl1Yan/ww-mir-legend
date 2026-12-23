@@ -468,75 +468,88 @@
     buf.px(fx, fy - 5, '#bae6fd');
   }
 
-  function drawHeroHelmetLayer(buf, classId, cx, hy, helmetId, hairStyle) {
+  function drawHeroBackHair(buf, classId, cx, hy, hairStyle) {
     if (classId === 'carlotta') {
-      // 官方珂莱塔：银白/铂金长发 + M字刘海 + 呆毛 + 玫红发箍（点缀深青蓝小花蝴蝶结）
-      const hairBase = hairStyle === 'frost' ? '#dbeafe' : (hairStyle === 'rose' ? '#fce7f3' : '#e8ecf2');
+      const hairBase = hairStyle === 'frost' ? '#dbeafe' : (hairStyle === 'rose' ? '#fce7f3' : '#e6ebf2');
       const hairR = ramp(hairBase);
-
-      // 后方大束银白长发
-      buf.poly([[cx - 9, hy - 3], [cx + 8, hy - 3], [cx + 10, hy + 15], [cx - 11, hy + 16]], hairR.sh);
-      buf.poly([[cx - 8, hy - 2], [cx + 7, hy - 2], [cx + 8, hy + 13], [cx - 9, hy + 14]], hairR.mid);
-      buf.line(cx - 7, hy + 2, cx - 8, hy + 12, hairR.hi, 1);
-      buf.line(cx + 6, hy + 2, cx + 7, hy + 11, hairR.hi, 1);
-
-      // 头顶圆润刘海与 M 字分缝
-      buf.ell(cx, hy - 3, 7.2, 5.2, hairR.mid, hairR.hi, hairR.sh);
-      buf.rect(cx - 7, hy - 2, 3, 9, hairR.mid); // 左侧长鬓角
-      buf.rect(cx + 5, hy - 2, 3, 9, hairR.mid); // 右侧长鬓角
-      buf.px(cx - 6, hy + 4, hairR.hi);
-      buf.px(cx + 6, hy + 4, hairR.hi);
-      // 额前 M 字刘海碎发
-      buf.rect(cx - 4, hy - 3, 3, 3, hairR.hi);
-      buf.rect(cx + 1, hy - 3, 3, 3, hairR.hi);
-      buf.px(cx, hy - 3, hairR.sh);
-      // 标志性俏皮呆毛
-      buf.line(cx + 1, hy - 8, cx + 4, hy - 10, hairR.hi, 1);
-      buf.px(cx + 5, hy - 9, hairR.mid);
-
-      // 官方玫红发箍 + 深青小花蝴蝶结
-      buf.line(cx - 6, hy - 6, cx + 5, hy - 6, '#d81e5b', 1);
-      buf.rect(cx - 5, hy - 7, 2, 2, '#0e667c');
-      buf.rect(cx - 1, hy - 8, 2, 2, '#0e667c');
-      buf.rect(cx + 3, hy - 7, 2, 2, '#0e667c');
-      buf.px(cx - 4, hy - 7, '#5eead4');
-      buf.px(cx, hy - 8, '#5eead4');
+      // 后方飘逸银白长发（严格绘制在身体与脸庞最底层，绝不挡脸！）
+      buf.poly([[cx - 9, hy - 3], [cx + 8, hy - 3], [cx + 11, hy + 20], [cx - 12, hy + 21]], hairR.sh);
+      buf.poly([[cx - 8, hy - 2], [cx + 7, hy - 2], [cx + 9, hy + 18], [cx - 10, hy + 19]], hairR.mid);
+      buf.line(cx - 8, hy + 4, cx - 10, hy + 17, hairR.hi, 1);
+      buf.line(cx + 7, hy + 4, cx + 8, hy + 16, hairR.hi, 1);
+      // 背后发尾层次暗影
+      buf.line(cx - 6, hy + 16, cx - 6, hy + 19, hairR.dark, 1);
+      buf.line(cx + 5, hy + 15, cx + 5, hy + 18, hairR.dark, 1);
     } else {
-      // 官方男漂泊者：凌乱层次纯黑短发 + 碎刘海 + 锋利鬓角
+      const hairBase = hairStyle === 'frost' ? '#cbd5e1' : (hairStyle === 'crimson' ? '#4c1d2e' : '#1f252d');
+      const hairR = ramp(hairBase);
+      // 男漂泊者后颈微长发尾
+      buf.rect(cx - 6, hy + 1, 12, 6, hairR.dark);
+      buf.poly([[cx - 5, hy + 5], [cx - 9, hy + 9], [cx - 4, hy + 8]], hairR.sh);
+    }
+  }
+
+  function drawHeroFrontHair(buf, classId, cx, hy, helmetId, hairStyle) {
+    if (classId === 'carlotta') {
+      const hairBase = hairStyle === 'frost' ? '#dbeafe' : (hairStyle === 'rose' ? '#fce7f3' : '#eceff5');
+      const hairR = ramp(hairBase);
+      // 头顶圆润刘海发冠（仅覆盖额头上方 hy-8..hy-3，完整露出一整张脸与大眼睛！）
+      buf.ell(cx, hy - 5.2, 7.0, 3.6, hairR.mid, hairR.hi, hairR.sh);
+      // 额前 M 字八字中分刘海（中间留出额头三角，两侧微垂至眉梢）
+      buf.poly([[cx - 6, hy - 5], [cx - 1, hy - 5], [cx - 3, hy - 1], [cx - 6, hy - 1]], hairR.hi);
+      buf.poly([[cx + 1, hy - 5], [cx + 6, hy - 5], [cx + 6, hy - 1], [cx + 3, hy - 1]], hairR.hi);
+      buf.px(cx - 2, hy - 3, hairR.sh);
+      buf.px(cx + 2, hy - 3, hairR.sh);
+      // 脸颊外侧修颜细长鬓角（严格在脸庞外缘 cx-7 和 cx+6，不挡眼）
+      buf.rect(cx - 7, hy - 3, 2, 11, hairR.mid);
+      buf.rect(cx + 6, hy - 3, 2, 11, hairR.mid);
+      buf.line(cx - 7, hy + 2, cx - 7, hy + 7, hairR.hi, 1);
+      buf.line(cx + 7, hy + 2, cx + 7, hy + 7, hairR.hi, 1);
+      buf.line(cx - 5, hy - 1, cx - 5, hy + 5, hairR.sh, 1);
+      buf.line(cx + 5, hy - 1, cx + 5, hy + 5, hairR.sh, 1);
+      // 标志性俏皮呆毛
+      buf.line(cx + 1, hy - 8, cx + 4, hy - 11, hairR.hi, 1);
+      buf.px(cx + 5, hy - 10, hairR.mid);
+      // 官方玫红发箍 + 3 朵深青蓝小花蝴蝶结
+      buf.line(cx - 6, hy - 7, cx + 5, hy - 7, '#d81e5b', 1);
+      buf.rect(cx - 5, hy - 8, 2, 2, '#0e667c');
+      buf.rect(cx - 1, hy - 9, 2, 2, '#0e667c');
+      buf.rect(cx + 3, hy - 8, 2, 2, '#0e667c');
+      buf.px(cx - 4, hy - 8, '#5eead4');
+      buf.px(cx, hy - 9, '#5eead4');
+    } else {
+      // 官方男漂泊者：凌乱层次纯黑短发（仅覆头顶与眉梢，清晰露出琥珀金瞳！）
       const hairBase = hairStyle === 'frost' ? '#cbd5e1' : (hairStyle === 'crimson' ? '#4c1d2e' : '#232a32');
       const hairR = ramp(hairBase);
-      buf.ell(cx, hy - 3.2, 7.2, 5.2, hairR.mid, hairR.hi, hairR.sh);
-      // 顶发蓬松层次与微翘发簇
-      buf.poly([[cx - 6, hy - 5], [cx - 2, hy - 9], [cx + 2, hy - 8], [cx + 6, hy - 5]], hairR.mid);
-      buf.line(cx - 3, hy - 7, cx + 3, hy - 7, hairR.hi, 1);
-      buf.px(cx - 1, hy - 9, hairR.hi);
-      // 碎刘海（微遮眉眼）
-      buf.rect(cx - 6, hy - 3, 2, 5, hairR.sh);
-      buf.rect(cx + 5, hy - 3, 2, 5, hairR.sh);
-      buf.px(cx - 4, hy - 1, hairR.dark);
-      buf.px(cx - 1, hy - 1, hairR.mid);
-      buf.px(cx + 2, hy - 1, hairR.dark);
-      buf.px(cx + 4, hy - 1, hairR.mid);
-      // 左耳极细黑耳钉
-      buf.px(cx - 6, hy + 2, '#0f172a');
+      buf.ell(cx, hy - 5.2, 7.2, 3.8, hairR.mid, hairR.hi, hairR.sh);
+      buf.poly([[cx - 6, hy - 6], [cx - 2, hy - 10], [cx + 2, hy - 9], [cx + 6, hy - 6]], hairR.mid);
+      buf.line(cx - 3, hy - 8, cx + 3, hy - 8, hairR.hi, 1);
+      buf.px(cx - 1, hy - 10, hairR.hi);
+      // 两侧锋利鬓角 + 眉梢碎刘海（不挡眼睛）
+      buf.rect(cx - 7, hy - 4, 2, 7, hairR.sh);
+      buf.rect(cx + 6, hy - 4, 2, 7, hairR.sh);
+      buf.rect(cx - 5, hy - 3, 2, 2, hairR.dark);
+      buf.rect(cx - 1, hy - 3, 2, 2, hairR.mid);
+      buf.rect(cx + 3, hy - 3, 2, 2, hairR.dark);
+      buf.px(cx - 6, hy + 3, '#0f172a'); // 左耳黑耳钉
     }
 
     // 幻化头冠/神环叠层
     if (helmetId === 'circlet') {
-      buf.line(cx - 6, hy - 5, cx + 6, hy - 5, '#38bdf8', 1);
-      buf.rect(cx - 1, hy - 6, 2, 2, '#e0f2fe');
+      buf.line(cx - 6, hy - 6, cx + 6, hy - 6, '#38bdf8', 1);
+      buf.rect(cx - 1, hy - 7, 2, 2, '#e0f2fe');
     } else if (helmetId === 'horn') {
-      buf.line(cx - 5, hy - 7, cx - 9, hy - 12, '#2dd4bf', 2);
-      buf.line(cx + 5, hy - 7, cx + 9, hy - 12, '#2dd4bf', 2);
-      buf.px(cx - 9, hy - 12, '#ccfbf1');
-      buf.px(cx + 9, hy - 12, '#ccfbf1');
+      buf.line(cx - 5, hy - 8, cx - 9, hy - 13, '#2dd4bf', 2);
+      buf.line(cx + 5, hy - 8, cx + 9, hy - 13, '#2dd4bf', 2);
+      buf.px(cx - 9, hy - 13, '#ccfbf1');
+      buf.px(cx + 9, hy - 13, '#ccfbf1');
     } else if (helmetId === 'crimson') {
-      buf.poly([[cx - 4, hy - 8], [cx, hy - 12], [cx + 4, hy - 8]], '#e11d48');
-      buf.px(cx, hy - 10, '#fda4af');
+      buf.poly([[cx - 4, hy - 9], [cx, hy - 13], [cx + 4, hy - 9]], '#e11d48');
+      buf.px(cx, hy - 11, '#fda4af');
     } else if (helmetId === 'halo') {
       for (let i = 0; i < 12; i++) {
         const a = (Math.PI * 2 * i) / 12;
-        buf.px(cx + Math.cos(a) * 10, hy - 4 + Math.sin(a) * 6, i % 2 === 0 ? '#fbbf24' : '#fef08a');
+        buf.px(cx + Math.cos(a) * 10, hy - 5 + Math.sin(a) * 6, i % 2 === 0 ? '#fbbf24' : '#fef08a');
       }
     }
   }
@@ -549,7 +562,7 @@
       helmetId = 'none',
       capeId = 'auto',
       hairStyle = 'default',
-      frame = 0,     // 0 idle, 1 walkA, 2 walkB
+      frame = 0,
       attack = false,
       sniperMode = false,
       facing = 1,
@@ -558,31 +571,31 @@
     const buf = new PixelBuf(HERO_W, HERO_H);
     const cx = 22;
     const bob = frame === 1 ? -1 : 0;
-    const cy = 24 + bob;
-    const hy = cy - 8;
+    const cy = 25 + bob;
+    const hy = cy - 9;
 
     const cape = resolveCapeConfig(classId, armorId, capeId);
     const arm = resolveArmorColors(classId, armorId);
 
-    // 1. 披风 / 围巾 / 光翼 / 飘带（最底层）
+    // 1. 披风 / 围巾 / 光翼 / 蝴蝶结飘带（最底层）
     drawHeroCapeLayer(buf, cx, cy, cape, frame, attack);
+
+    // 1.5 后方长发底层（必须在身体与脸庞之前绘制，绝不挡脸！）
+    drawHeroBackHair(buf, classId, cx, hy, hairStyle);
 
     // 2. 腿部与战靴（迈步帧）
     const lStep = frame === 1 ? -2 : (frame === 2 ? 2 : 0);
     const rStep = -lStep;
     if (classId === 'carlotta') {
-      // 过膝黑靴 + 绝对领域
       buf.rect(cx - 4 + lStep, cy + 12, 3, 3, '#fde7dc');
       buf.rect(cx + 1 + rStep, cy + 12, 3, 3, '#fde7dc');
-      buf.rect(cx - 4 + lStep, cy + 15, 3, 6, '#1f2430');
-      buf.rect(cx + 1 + rStep, cy + 15, 3, 6, '#1f2430');
+      buf.rect(cx - 4 + lStep, cy + 15, 3, 6, '#1c212e');
+      buf.rect(cx + 1 + rStep, cy + 15, 3, 6, '#1c212e');
       buf.px(cx - 3 + lStep, cy + 16, '#475569');
       buf.px(cx + 2 + rStep, cy + 16, '#475569');
-      // 精致红底高跟点缀
       buf.px(cx - 4 + lStep, cy + 20, '#d81e5b');
       buf.px(cx + 1 + rStep, cy + 20, '#d81e5b');
     } else {
-      // 男漂泊者：深色战术长裤与高帮靴
       buf.rect(cx - 4 + lStep, cy + 11, 3, 7, '#222831');
       buf.rect(cx + 1 + rStep, cy + 11, 3, 7, '#1a1f27');
       buf.rect(cx - 4 + lStep, cy + 17, 4, 4, '#14181f');
@@ -591,24 +604,24 @@
       buf.px(cx + 2 + rStep, cy + 18, '#64748b');
     }
 
-    // 3. 躯干与官方服装细节
+    // 3. 躯干与官方服装细节（加清晰内部结构暗线）
     if (classId === 'carlotta') {
       // 纯白高领百褶连衣裙主体
       buf.poly([
         [cx - 4, cy - 2], [cx + 4, cy - 2],
         [cx + 8, cy + 13], [cx - 8, cy + 13],
       ], arm.dress);
-      // 裙摆折叠阴影与高光
-      buf.line(cx - 5, cy + 8, cx - 6, cy + 12, arm.dressSh, 1);
-      buf.line(cx + 5, cy + 8, cx + 6, cy + 12, arm.dressSh, 1);
-      buf.line(cx - 1, cy + 7, cx - 1, cy + 12, arm.dressSh, 1);
-      buf.line(cx - 7, cy + 12, cx + 7, cy + 12, arm.dressSh, 1);
-      // 胸口金链 + 白领结青宝石 + 玫红颈圈
+      // 裙摆折叠暗纹（高对比青灰阴影，轮廓清晰）
+      buf.line(cx - 5, cy + 7, cx - 6, cy + 12, '#9ba6bf', 1);
+      buf.line(cx + 5, cy + 7, cx + 6, cy + 12, '#9ba6bf', 1);
+      buf.line(cx - 1, cy + 7, cx - 1, cy + 12, '#b4bed4', 1);
+      buf.line(cx - 7, cy + 12, cx + 7, cy + 12, '#8b96b0', 1);
+      // 玫红颈圈 + 白色小领结 + 青宝石 + 金链
       buf.rect(cx - 3, cy - 3, 6, 2, arm.bolero);
       buf.rect(cx - 2, cy - 1, 4, 1, '#ffffff');
       buf.px(cx, cy - 1, '#38bdf8');
       buf.line(cx, cy, cx, cy + 4, arm.trim, 1);
-      // 标志性深蓝菱形腰饰 + 两侧玫红条纹束带
+      // 深蓝菱形腰饰 + 两侧玫红条纹束带
       buf.poly([[cx, cy + 3], [cx + 2, cy + 6], [cx, cy + 9], [cx - 2, cy + 6]], arm.brooch);
       buf.px(cx, cy + 6, '#38bdf8');
       buf.line(cx - 5, cy + 5, cx - 2, cy + 6, arm.bolero, 1);
@@ -618,34 +631,31 @@
       buf.poly([[cx + 4, cy - 2], [cx + 7, cy - 1], [cx + 10, cy + 10], [cx + 5, cy + 8]], arm.bolero);
       buf.line(cx - 8, cy + 4, cx - 9, cy + 10, arm.lining, 2);
       buf.line(cx + 8, cy + 4, cx + 9, cy + 9, arm.lining, 2);
-      buf.line(cx - 6, cy, cx - 8, cy + 7, '#f7c8d8', 1); // 细白条纹
-      // 手臂与深褐薄纱手套（左手）+ 右手青宝石蕾丝腕环
+      buf.line(cx - 6, cy, cx - 8, cy + 7, '#f7c8d8', 1);
+      // 细微手臂与左手黑薄纱手套 + 右手青宝石蕾丝腕环
       buf.rect(cx - 8, cy + 3, 2, 4, '#36272c');
       buf.rect(cx + 6, cy + 3, 2, 3, '#fde7dc');
       buf.rect(cx + 6, cy + 5, 2, 2, '#334155');
       buf.px(cx + 7, cy + 5, '#38bdf8');
     } else {
-      // 官方男漂泊者：灰底金领高领打底
+      // 官方男漂泊者：灰底金领高领打底 + 玄黑挽袖科技风夹克
       buf.rect(cx - 4, cy - 2, 8, 13, arm.inner);
       buf.rect(cx - 3, cy - 3, 6, 2, arm.innerSh);
-      buf.line(cx - 3, cy - 3, cx + 3, cy - 3, arm.trim, 1); // 标志性金属金领圈
-      buf.line(cx, cy - 1, cx, cy + 2, arm.trim, 1);         // 胸前金色铭牌吊坠
-      // 哑光玄黑短款科技风夹克（左右敞开露灰底）
+      buf.line(cx - 3, cy - 3, cx + 3, cy - 3, arm.trim, 1);
+      buf.line(cx, cy - 1, cx, cy + 2, arm.trim, 1);
       buf.rect(cx - 6, cy - 2, 4, 11, arm.coat);
       buf.rect(cx + 2, cy - 2, 4, 11, arm.coat);
       buf.rect(cx - 6, cy - 2, 2, 10, arm.coatSh);
       buf.rect(cx + 4, cy - 2, 2, 10, arm.coatSh);
-      buf.px(cx - 4, cy + 1, '#64748b'); // 胸袋金属扣
+      buf.px(cx - 4, cy + 1, '#64748b');
       buf.px(cx + 3, cy + 1, '#64748b');
-      // 挽起袖口 + 右前臂官方黑白绷带 + 黑色战术手套
       buf.rect(cx - 8, cy, 2, 4, arm.coat);
       buf.rect(cx - 8, cy + 4, 2, 3, '#f7d9c4');
       buf.rect(cx - 8, cy + 6, 2, 2, '#1f252e');
       buf.rect(cx + 6, cy, 2, 3, arm.coat);
-      buf.rect(cx + 6, cy + 3, 2, 2, '#f1f5f9'); // 官方右前臂白绷带
-      buf.rect(cx + 6, cy + 5, 2, 3, '#1f252e'); // 战术黑手套
+      buf.rect(cx + 6, cy + 3, 2, 2, '#f1f5f9');
+      buf.rect(cx + 6, cy + 5, 2, 3, '#1f252e');
       buf.px(cx + 7, cy + 5, arm.trim);
-      // 战术腰带 + 官方带金十字扣的白色腰包
       buf.rect(cx - 5, cy + 9, 10, 2, '#181d25');
       buf.px(cx, cy + 9, '#94a3b8');
       buf.rect(cx - 6, cy + 9, 3, 4, arm.pouch);
@@ -653,40 +663,53 @@
       buf.rect(cx + 3, cy + 9, 2, 3, arm.trim);
     }
 
-    // 4. 面部与五官（官方瞳色：漂泊者琥珀金瞳 / 珂莱塔紫青双色瞳）
-    buf.ell(cx, hy + 1, 5.4, 5.0, '#fce5d4', '#fff2e8', '#e6baa1');
+    // 4. 清晰精致面部与五官（带下巴轮廓暗线、睫毛、双色虹膜与高光点！）
+    buf.rect(cx - 1, hy + 5, 3, 2, '#e2b59c'); // 颈部
+    buf.ell(cx, hy + 1, 5.8, 5.4, '#fde6d4', '#fff4ea', '#e6b89e');
+    // 下巴轮廓线让脸和白裙/白发彻底分明
+    buf.line(cx - 3, hy + 5, cx + 3, hy + 5, '#c48f78', 1);
+    buf.px(cx - 4, hy + 4, '#c48f78');
+    buf.px(cx + 4, hy + 4, '#c48f78');
+
     if (classId === 'carlotta') {
-      // 紫青双色大眼 + 红宝石耳坠
-      buf.rect(cx - 3, hy, 2, 2, '#7c3aed');
-      buf.px(cx - 2, hy + 1, '#38bdf8');
-      buf.px(cx - 3, hy, '#ffffff');
-      buf.rect(cx + 2, hy, 2, 2, '#7c3aed');
+      // 珂莱塔：深睫毛 + 紫青双色大眼 + 白色高光 + 淡粉腮红 + 红宝石耳坠 + 微笑
+      buf.rect(cx - 4, hy - 1, 3, 1, '#1a1626'); // 左睫毛
+      buf.rect(cx + 1, hy - 1, 3, 1, '#1a1626'); // 右睫毛
+      buf.rect(cx - 3, hy, 2, 2, '#7c3aed');     // 左眼紫瞳
+      buf.px(cx - 2, hy + 1, '#38bdf8');         // 下沿青蓝
+      buf.px(cx - 3, hy, '#ffffff');             // 高光点
+      buf.rect(cx + 2, hy, 2, 2, '#7c3aed');     // 右眼紫瞳
       buf.px(cx + 3, hy + 1, '#38bdf8');
       buf.px(cx + 2, hy, '#ffffff');
-      buf.px(cx - 6, hy + 3, '#e11d48'); // 红耳坠
+      buf.px(cx - 4, hy + 2, '#f5b0b0');         // 淡粉腮红
+      buf.px(cx + 4, hy + 2, '#f5b0b0');
+      buf.px(cx, hy + 3, '#d98484');             // 精致小巧微笑唇点
+      buf.px(cx - 6, hy + 3, '#e11d48');         // 红耳坠
       buf.px(cx + 5, hy + 3, '#e11d48');
-      buf.px(cx, hy + 4, '#d98a7c');     // 微笑唇线
     } else {
-      // 男漂泊者锋利琥珀金瞳
+      // 男漂泊者：锋利黑眉睫 + 璀璨琥珀金瞳
+      buf.rect(cx - 4, hy - 1, 3, 1, '#141820');
+      buf.rect(cx + 1, hy - 1, 3, 1, '#141820');
       buf.rect(cx - 3, hy, 2, 2, '#b45309');
       buf.px(cx - 2, hy, '#facc15');
       buf.px(cx - 3, hy, '#fef9c3');
       buf.rect(cx + 2, hy, 2, 2, '#b45309');
       buf.px(cx + 3, hy, '#facc15');
       buf.px(cx + 2, hy, '#fef9c3');
+      buf.px(cx, hy + 3, '#c48f78');
     }
 
-    // 5. 头发与头饰
-    drawHeroHelmetLayer(buf, classId, cx, hy, helmetId, hairStyle);
+    // 5. 前刘海、发箍、呆毛与头冠（绝不遮挡眼睛和脸庞！）
+    drawHeroFrontHair(buf, classId, cx, hy, helmetId, hairStyle);
 
-    // 6. 武器（最顶层，支持漂泊者7把神兵 & 珂莱塔欧泊双枪/狙击长枪）
+    // 6. 武器
     if (classId === 'carlotta') {
       drawCarlottaWeapon(buf, cx, cy, weaponId, attack, sniperMode);
     } else {
       drawRoverWeapon(buf, cx, cy, weaponId, attack, frame);
     }
 
-    // 7. 统一 1px 干净黑描边（落霞/八方旅人质感灵魂）
+    // 7. 统一 1px 干净黑描边
     buf.outline(OUTLINE);
 
     return facing < 0 ? buf.flipX() : buf;
@@ -1131,51 +1154,163 @@
         buf.px(12, 10, r.spec);
       }
     } else if (kind === 'skill') {
-      // 技能像素图标（按技能类型定制鲜明图案）
+      // 双职业 23 个主动技能全部独立定制 24×24 像素图标（绝不重复！）
       const sk = String(key || '');
-      if (sk.includes('gun') || sk.includes('sniper') || sk.includes('closing') || sk.includes('c_')) {
-        if (sk === 'c_gun_dance') {
-          // 枪花轮舞：交叉狙击准星 + 红宝石晶核
+      switch (sk) {
+        // ---- 珂莱塔 11 主动技 ----
+        case 'c_basic_silent': // 缄默执行：银白红宝石手枪 + 冰蓝枪口闪光
+          buf.line(5, 18, 8, 13, '#3b2b33', 3);
+          buf.rect(6, 9, 11, 4, '#94a3b8');
+          buf.rect(6, 8, 11, 2, '#f1f5f9');
+          buf.rect(9, 10, 3, 2, '#e11d48');
+          buf.poly([[18, 9], [22, 7], [20, 10], [22, 13], [18, 11]], '#7dd3fc');
+          break;
+        case 'c_basic_courtesy': // 礼节性问候：三枚扇形冰晶飞针
+          buf.line(4, 15, 17, 5, '#38bdf8', 2); buf.px(18, 4, '#ffffff');
+          buf.line(4, 17, 20, 12, '#bae6fd', 2); buf.px(21, 12, '#ffffff');
+          buf.line(6, 19, 19, 19, '#e11d48', 2); buf.px(20, 19, '#fda4af');
+          break;
+        case 'c_core_necessity': // 必要手段：交叉双枪 + 猩红星芒
+          buf.line(5, 17, 17, 6, '#e2e8f0', 2);
+          buf.line(19, 17, 7, 6, '#bae6fd', 2);
+          buf.poly([[12, 5], [14, 10], [19, 12], [14, 14], [12, 19], [10, 14], [5, 12], [10, 10]], '#e11d48');
+          buf.px(12, 12, '#ffffff');
+          break;
+        case 'c_core_dazzle': // 示我璀璨：漫天红白欧泊晶簇倾泻
+          buf.poly([[6, 4], [9, 8], [6, 12], [3, 8]], '#38bdf8');
+          buf.poly([[14, 3], [18, 8], [14, 13], [10, 8]], '#e11d48');
+          buf.poly([[19, 10], [21, 14], [19, 18], [17, 14]], '#bae6fd');
+          buf.poly([[9, 13], [13, 17], [9, 21], [5, 17]], '#fda4af');
+          buf.px(14, 6, '#ffffff');
+          buf.px(6, 7, '#ffffff');
+          break;
+        case 'c_core_imminent': // 末路见行：金红终幕贯通激光破晶
+          buf.line(3, 19, 21, 5, '#e11d48', 5);
+          buf.line(3, 19, 21, 5, '#fbbf24', 3);
+          buf.line(4, 18, 20, 6, '#ffffff', 1);
+          buf.poly([[16, 4], [20, 8], [16, 12], [12, 8]], '#7dd3fc');
+          break;
+        case 'c_mob_violence': // 暴力美学：凌空绯红缎带飞跃弧
+          for (let i = 0; i < 14; i++) {
+            const a = Math.PI * 1.15 - i * 0.17;
+            buf.rect(12 + Math.cos(a) * 8, 14 + Math.sin(a) * 8, 2, 2, i > 9 ? '#fde047' : '#e11d48');
+          }
+          buf.poly([[17, 4], [21, 6], [19, 11]], '#7dd3fc');
+          buf.px(9, 16, '#fda4af');
+          break;
+        case 'c_mob_waltz': // 切步华尔兹：冰蓝舞步旋花 + 冰玫瑰
+          buf.ell(12, 12, 7, 7, '#0e4c6b', '#38bdf8', '#092d42');
+          buf.ell(12, 12, 4, 4, '#bae6fd', '#ffffff', '#38bdf8');
+          buf.line(4, 18, 10, 14, '#e11d48', 2);
+          buf.line(14, 10, 20, 6, '#e11d48', 2);
+          buf.px(12, 12, '#e11d48');
+          break;
+        case 'c_mast_theater': // 镜影剧场：金框欧泊魔镜 + 裂纹
+          buf.rect(5, 3, 14, 18, '#c89b4b');
+          buf.rect(7, 5, 10, 14, '#1e3a5f');
+          buf.gradRect(7, 5, 10, 14, '#38bdf8', '#1e293b');
+          buf.line(8, 7, 15, 16, '#ffffff', 1);
+          buf.line(15, 8, 9, 15, '#e11d48', 1);
+          break;
+        case 'c_mast_closing': // 致辞·霜晶狙镜：鲜红狙击十字准星锁晶
           buf.ell(12, 12, 7, 7, [0, 0, 0, 0]);
-          buf.line(12, 3, 12, 21, '#f43f5e', 1);
-          buf.line(3, 12, 21, 12, '#f43f5e', 1);
-          buf.poly([[12, 6], [16, 12], [12, 18], [8, 12]], '#e11d48');
-          buf.px(11, 10, '#ffffff');
-        } else if (sk === 'c_art_of_violence' || sk === 'c_dazzle') {
-          // 凌空晶雨 / 暴力美学
-          buf.poly([[6, 6], [11, 9], [8, 14]], '#38bdf8');
-          buf.poly([[15, 5], [19, 10], [14, 13]], '#f43f5e');
-          buf.poly([[11, 12], [16, 17], [9, 20]], '#bae6fd');
-        } else if (sk === 'c_mirror_step' || sk === 'c_mirror_theater') {
-          // 镜面折射棱镜
-          buf.poly([[12, 3], [19, 12], [12, 21], [5, 12]], '#38bdf8');
-          buf.poly([[12, 6], [16, 12], [12, 18], [8, 12]], '#e0f2fe');
-          buf.line(4, 18, 20, 6, '#f43f5e', 1);
-        } else {
-          // 珂莱塔弹道/晶体射术
-          buf.line(4, 18, 18, 6, '#e11d48', 3);
-          buf.line(5, 17, 19, 5, '#fda4af', 1);
-          buf.poly([[16, 4], [20, 4], [20, 8]], '#7dd3fc');
-          buf.px(9, 13, '#ffffff');
-        }
-      } else if (sk.includes('dragon') || sk.includes('thunder') || sk.includes('storm')) {
-        // 苍雷闪电/龙息
-        buf.poly([[14, 3], [7, 12], [12, 12], [9, 21], [18, 10], [13, 10]], r.mid);
-        buf.line(13, 5, 10, 11, '#ffffff', 1);
-      } else if (sk.includes('shield') || sk.includes('barrier') || sk.includes('aegis')) {
-        buf.poly([[6, 5], [18, 5], [18, 13], [12, 20], [6, 13]], r.mid);
-        buf.poly([[8, 7], [16, 7], [16, 12], [12, 17], [8, 12]], r.hi);
-      } else if (sk.includes('whirl') || sk.includes('crescent') || sk.includes('halfmoon')) {
-        // 弧月旋风斩
-        for (let i = 0; i < 16; i++) {
-          const a = -0.8 + i * 0.28;
-          buf.rect(11 + Math.cos(a) * 7, 11 + Math.sin(a) * 7, 2, 2, i > 10 ? '#ffffff' : r.mid);
-        }
-      } else {
-        // 凌厉剑气斜斩
-        buf.line(4, 19, 19, 4, r.sh, 4);
-        buf.line(5, 18, 19, 4, r.mid, 2);
-        buf.line(6, 17, 19, 4, '#ffffff', 1);
+          for (let i = 0; i < 20; i++) {
+            const a = (Math.PI * 2 * i) / 20;
+            buf.px(12 + Math.cos(a) * 7, 12 + Math.sin(a) * 7, '#e11d48');
+          }
+          buf.line(12, 2, 12, 22, '#f43f5e', 1);
+          buf.line(2, 12, 22, 12, '#f43f5e', 1);
+          buf.poly([[12, 8], [15, 12], [12, 16], [9, 12]], '#7dd3fc');
+          buf.px(12, 12, '#ffffff');
+          break;
+        case 'c_ult_fatal': // 枪花轮舞·致死以终：银白红宝石长狙 + 玫瑰绽放
+          buf.line(3, 18, 20, 6, '#e2e8f0', 3);
+          buf.line(4, 17, 20, 6, '#ffffff', 1);
+          buf.rect(9, 10, 4, 3, '#e11d48');
+          buf.rect(8, 7, 5, 2, '#fbbf24');
+          buf.poly([[18, 4], [22, 5], [20, 9]], '#38bdf8');
+          buf.ell(6, 17, 3, 3, '#e11d48', '#fda4af', '#881337');
+          break;
+        case 'c_ult_mirrors': // 终幕碎镜·冰晶万华：红蓝钻晶万华星阵
+          buf.poly([[12, 2], [16, 12], [12, 22], [8, 12]], '#38bdf8');
+          buf.poly([[2, 12], [12, 8], [22, 12], [12, 16]], '#e11d48');
+          buf.poly([[12, 6], [15, 12], [12, 18], [9, 12]], '#ffffff');
+          buf.px(5, 5, '#bae6fd'); buf.px(19, 5, '#bae6fd');
+          buf.px(5, 19, '#fda4af'); buf.px(19, 19, '#fda4af');
+          break;
+
+        // ---- 苍雷漂泊者 12 主动技 ----
+        case 'basic_slash': // 弧月剑斩：青白斜月剑气
+          buf.line(4, 19, 19, 4, '#0f766e', 4);
+          buf.line(5, 18, 19, 4, '#5eead4', 2);
+          buf.line(6, 17, 19, 4, '#ffffff', 1);
+          break;
+        case 'basic_spark': // 雷霆闪烁：苍蓝落雷闪电
+          buf.poly([[14, 3], [7, 12], [12, 12], [9, 21], [18, 10], [13, 10]], '#38bdf8');
+          buf.line(13, 5, 10, 12, '#ffffff', 1);
+          break;
+        case 'basic_siphon': // 噬血虹吸：猩红弯刃 + 血珠
+          buf.line(5, 18, 17, 5, '#9f1239', 3);
+          buf.line(6, 17, 17, 5, '#f43f5e', 2);
+          buf.ell(16, 16, 4, 4, '#e11d48', '#fda4af', '#881337');
+          break;
+        case 'core_whirl': // 旋风半月：360° 苍青剑气回旋
+          for (let i = 0; i < 18; i++) {
+            const a = i * 0.34;
+            buf.rect(11 + Math.cos(a) * 7, 11 + Math.sin(a) * 7, 2, 2, i > 12 ? '#ffffff' : '#5eead4');
+          }
+          buf.ell(12, 12, 3, 3, '#fbbf24', '#ffffff', '#b45309');
+          break;
+        case 'core_fire': // 烈火重斩：赤金烈焰巨刃
+          buf.poly([[12, 3], [19, 11], [16, 19], [8, 19], [5, 11]], '#ea580c');
+          buf.poly([[12, 6], [16, 12], [14, 18], [10, 18], [8, 12]], '#fbbf24');
+          buf.line(12, 7, 12, 18, '#ffffff', 2);
+          break;
+        case 'core_rain': // 九霄雷雨：三道落雷齐降
+          buf.ell(12, 6, 7, 3, '#475569', '#94a3b8', '#1e293b');
+          buf.line(7, 9, 5, 19, '#38bdf8', 2);
+          buf.line(12, 9, 12, 21, '#fde047', 2);
+          buf.line(17, 9, 19, 19, '#5eead4', 2);
+          break;
+        case 'def_blink': // 雷影瞬步：青蓝疾影箭头
+          buf.line(4, 15, 14, 9, '#0284c7', 2);
+          buf.line(7, 18, 17, 12, '#5eead4', 2);
+          buf.poly([[13, 5], [21, 7], [17, 15]], '#e0f2fe');
+          break;
+        case 'def_shout': // 苍雷战吼：鎏金护盾 + 声波环
+          buf.poly([[6, 5], [18, 5], [18, 13], [12, 20], [6, 13]], '#c89b4b');
+          buf.poly([[8, 7], [16, 7], [16, 12], [12, 17], [8, 12]], '#fef08a');
+          buf.px(12, 11, '#38bdf8');
+          break;
+        case 'mast_dragon': // 苍雷青龙：东方苍龙龙头
+          buf.ell(13, 13, 6, 5, '#2dd4bf', '#99f6e4', '#0f766e');
+          buf.line(10, 9, 6, 4, '#fbbf24', 2);
+          buf.line(14, 8, 12, 3, '#fbbf24', 2);
+          buf.rect(15, 11, 2, 2, '#ffffff');
+          buf.line(4, 18, 9, 15, '#5eead4', 2);
+          break;
+        case 'mast_field': // 鸣渊剑域：插地光剑 + 地面阵环
+          buf.ell(12, 17, 8, 3, '#0e7490', '#5eead4', '#083344');
+          buf.line(12, 3, 12, 17, '#e2e8f0', 2);
+          buf.line(8, 8, 16, 8, '#fbbf24', 2);
+          buf.px(12, 4, '#ffffff');
+          break;
+        case 'ult_kaitian': // 开天辟地：冲天金青圣剑光柱
+          buf.rect(9, 2, 6, 18, '#d97706');
+          buf.rect(10, 2, 4, 18, '#fde047');
+          buf.rect(11, 2, 2, 18, '#ffffff');
+          buf.line(5, 15, 19, 15, '#5eead4', 2);
+          break;
+        case 'ult_overdrive': // 超频解放：黄金共鸣核心爆发
+          buf.poly([[12, 3], [15, 9], [21, 12], [15, 15], [12, 21], [9, 15], [3, 12], [9, 9]], '#fbbf24');
+          buf.poly([[12, 6], [14, 10], [18, 12], [14, 14], [12, 18], [10, 14], [6, 12], [10, 10]], '#ffffff');
+          buf.px(12, 12, '#38bdf8');
+          break;
+        default:
+          buf.line(4, 19, 19, 4, r.sh, 4);
+          buf.line(5, 18, 19, 4, r.mid, 2);
+          buf.line(6, 17, 19, 4, '#ffffff', 1);
+          break;
       }
     }
 

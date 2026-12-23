@@ -62,7 +62,7 @@
           if (this.activeModal === 'skills') this.renderSkillTreeModal();
         }
         else if (type === 'codexChanged' && this.activeModal === 'codex') this.renderCodexModal();
-        else if (type === 'appearanceChanged' && this.activeModal === 'wardrobe') this.renderWardrobeModal();
+        else if (type === 'appearanceChanged') { this.updateHUD(); if (this.activeModal === 'wardrobe') this.renderWardrobeModal(); }
         else if (type === 'enhanceResult' && this.activeModal === 'enhance') this.renderEnhanceModal();
         else if ((type === 'mapChanged' || type === 'mapUnlocked') && this.activeModal === 'maps') this.renderMapsModal();
       };
@@ -1236,25 +1236,31 @@
         `;
       };
 
+      const isHidden = !!e.transmog.hideTransmog;
       this.modalBodyEl.innerHTML = `
         <div class="wardrobe-stage">
           <canvas id="wardrobePreviewCanvas" width="220" height="176"></canvas>
-          <div class="wardrobe-stage-caption">当前预览：${cls.name} · ${app.weapon.name} / ${app.armor.name}</div>
+          <div class="wardrobe-stage-caption">当前预览：${cls.name} · ${isHidden ? '原版人物造型（已隐藏装备/幻化外观）' : `${app.weapon.name} / ${app.armor.name}`}</div>
         </div>
         <div class="wardrobe-presets">
-          <div style="font-size:12px;color:var(--gold);margin-bottom:6px;">试穿套装</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+            <span style="font-size:12px;color:var(--gold);font-weight:700;">原版展示 & 试穿套装</span>
+            <button class="ww-btn sm ${isHidden ? 'active' : 'gold'}" id="btnWardrobeHide">${isHidden ? '✓ 已隐藏幻化（展示原版人物）' : '👁 隐藏幻化（展示原版人物）'}</button>
+          </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
             ${presetsHtml}
-            <button class="ww-btn sm active" id="btnWardrobeAllAuto">全部跟随装备</button>
+            <button class="ww-btn sm ${!isHidden ? 'active' : ''}" id="btnWardrobeAllAuto">全部跟随装备</button>
             <button class="ww-btn sm gold" id="btnWardrobeRandom">随机外观</button>
           </div>
-          <div style="font-size:11px;color:var(--text-sub);">全部外观开放自由幻化。选择「随」实时显示穿戴装备外观，发色与披风可自由混搭。</div>
+          <div style="font-size:11px;color:var(--text-sub);">${isHidden ? '已开启隐藏模式：无论穿戴任何装备，战场小人与头像均始终展示《鸣潮》原版人物外观（不影响装备属性）。' : '全部外观开放自由幻化。选择「随」实时显示穿戴装备外观，或点右上角一键隐藏还原原版人物。'}</div>
         </div>
-        ${renderCat('weapon', '武器', 'weapon')}
-        ${renderCat('armor', '铠甲 / 礼服', 'armor')}
-        ${renderCat('helmet', '头饰 / 神环', 'helmet')}
-        ${renderCat('cape', '披风 / 围巾 / 光翼', 'cape')}
-        ${renderCat('hair', '发色', 'hair')}
+        <div style="${isHidden ? 'opacity:0.45;' : ''}">
+          ${renderCat('weapon', '武器', 'weapon')}
+          ${renderCat('armor', '铠甲 / 礼服', 'armor')}
+          ${renderCat('helmet', '头饰 / 神环', 'helmet')}
+          ${renderCat('cape', '披风 / 围巾 / 光翼', 'cape')}
+          ${renderCat('hair', '发色', 'hair')}
+        </div>
       `;
 
       // 绘制大号 3.2x 锐利 32-bit 纸娃娃预览（带脚底阴影与地面砖饰）
@@ -1295,6 +1301,8 @@
           if (pr) e.applyTransmogPreset(pr);
         });
       });
+      const hideBtn = document.getElementById('btnWardrobeHide');
+      if (hideBtn) hideBtn.addEventListener('click', () => e.toggleHideTransmog());
       const allAutoBtn = document.getElementById('btnWardrobeAllAuto');
       if (allAutoBtn) allAutoBtn.addEventListener('click', () => e.applyTransmogPreset({ weapon: 'auto', armor: 'auto', helmet: 'auto', cape: 'auto', hair: 'default' }));
       const rndBtn = document.getElementById('btnWardrobeRandom');
