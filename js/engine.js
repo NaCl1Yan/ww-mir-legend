@@ -248,7 +248,7 @@
         autoPotionHp: 0.60,
         autoPickup: true,
         autoEquipBetter: false,
-        autoSalvageBelow: 1,
+        autoSalvageBelow: 2,
         autoChaseBoss: true,
         dodgeBossSkill: true,
       };
@@ -257,6 +257,7 @@
       this.mobs = [];
       this.drops = [];
       this.effects = [];
+      this.particles = [];
       this.floatTexts = [];
       this.afterimages = [];
       this.ambientParticles = [];
@@ -1349,6 +1350,7 @@
       this.mobs = [];
       this.drops = [];
       this.effects = [];
+      this.particles = [];
       this.floatTexts = [];
       this.afterimages = [];
       this.clones = [];
@@ -1367,8 +1369,12 @@
       this.dragon2.x = this.player.x + 56; this.dragon2.y = this.player.y - 36; this.dragon2.trail = [];
 
       this.ambientParticles = [];
-      for (let i = 0; i < 42; i++) {
-        this.ambientParticles.push({ x: rand(0, map.width), y: rand(0, map.height), r: rand(1.2, 3.0), vy: rand(-16, -5), vx: rand(-6, 6), alpha: rand(0.15, 0.5), phase: rand(0, 6.28) });
+      for (let i = 0; i < 90; i++) {
+        this.ambientParticles.push({
+          x: rand(0, map.width), y: rand(0, map.height),
+          r: rand(1.6, 3.6), vy: rand(10, 26), vx: rand(-12, 12),
+          alpha: rand(0.22, 0.62), phase: rand(0, 6.28),
+        });
       }
 
       if (map.safe) {
@@ -2866,7 +2872,15 @@
       } else {
         mob.hp -= totalDmg;
       }
-      mob.hitFlash = 0.13;
+      mob.hitFlash = 0.14;
+      // 实时命中打击粒子反馈（欧泊冰晶/绯红星火/苍金剑花）
+      if (this.particles && this.particles.length < 220) {
+        const pCol = this.isCarlotta() ? (isCrit ? '#e11d48' : '#7dd3fc') : (isCrit ? '#fbbf24' : '#5eead4');
+        this.spawnParticles(mob.x, mob.y - mob.radius * 0.35, isCrit ? 7 : 4, {
+          color: pCol, altColor: '#ffffff', speed: isCrit ? 155 : 105, size: isCrit ? 4.8 : 3.4,
+          life: isCrit ? 0.42 : 0.30, shape: 'diamond',
+        });
+      }
 
       if (!isDragon && !isProc) SFX.playSlash(isCrit || isOverpower);
 
@@ -3652,11 +3666,24 @@
       }
 
       for (let i = this.effects.length - 1; i >= 0; i--) { this.effects[i].age += dt; if (this.effects[i].age >= this.effects[i].duration) this.effects.splice(i, 1); }
+      if (this.particles) {
+        for (let i = this.particles.length - 1; i >= 0; i--) {
+          const pt = this.particles[i];
+          pt.age += dt;
+          if (pt.age >= pt.life) { this.particles.splice(i, 1); continue; }
+          pt.x += pt.vx * dt; pt.y += pt.vy * dt;
+          pt.vx *= Math.pow(pt.drag || 0.92, dt * 60);
+          pt.vy *= Math.pow(pt.drag || 0.92, dt * 60);
+          pt.vy += (pt.gravity || 0) * dt;
+          pt.rot = (pt.rot || 0) + (pt.vrot || 0) * dt;
+        }
+      }
       for (let i = this.afterimages.length - 1; i >= 0; i--) { this.afterimages[i].alpha -= dt * 2.2; if (this.afterimages[i].alpha <= 0) this.afterimages.splice(i, 1); }
       for (let i = this.floatTexts.length - 1; i >= 0; i--) { const ft = this.floatTexts[i]; ft.age += dt; ft.y -= ft.vy * dt; if (ft.age >= ft.duration) this.floatTexts.splice(i, 1); }
       for (let i = this.announcements.length - 1; i >= 0; i--) { this.announcements[i].age += dt; if (this.announcements[i].age >= 3.8) this.announcements.splice(i, 1); }
       this.ambientParticles.forEach(pt => {
         pt.x += pt.vx * dt; pt.y += pt.vy * dt;
+        if (pt.y > map.height) { pt.y = 0; pt.x = rand(0, map.width); }
         if (pt.y < 0) { pt.y = map.height; pt.x = rand(0, map.width); }
         if (pt.x < 0) pt.x = map.width; if (pt.x > map.width) pt.x = 0;
       });
@@ -4291,17 +4318,50 @@
       return best;
     }
 
+    spawnParticles(x, y, count = 6, opts = {}) {
+      if (!this.particles) this.particles = [];
+      for (let i = 0; i < count; i++) {
+        if (this.particles.length >= 220) this.particles.shift();
+        const a = opts.angle !== undefined ? (opts.angle + rand(-(opts.spread || 0.6), (opts.spread || 0.6))) : rand(0, Math.PI * 2);
+        const spd = (opts.speed || 120) * rand(0.45, 1.25);
+        this.particles.push({
+          x: x + rand(-6, 6), y: y + rand(-6, 6),
+          vx: Math.cos(a) * spd, vy: Math.sin(a) * spd + (opts.vyBias || 0),
+          size: (opts.size || 4) * rand(0.65, 1.35),
+          color: (opts.altColor && Math.random() < 0.35) ? opts.altColor : (opts.color || '#38bdf8'),
+          shape: opts.shape || 'diamond',
+          age: 0, life: (opts.life || 0.40) * rand(0.7, 1.25),
+          rot: rand(0, Math.PI * 2), vrot: rand(-7, 7),
+          drag: opts.drag || 0.91, gravity: opts.gravity || 0,
+        });
+      }
+    }
+
     spawnEffect(type, x, y, opts = {}) {
       const durations = {
-        slash_arc: 0.20, halfmoon: 0.32, cyclone_360: 0.42, fire_slash: 0.40, meteor_blast: 0.50,
-        blink_nova: 0.40, kaitian_beam: 0.56, dragon_roar: 0.62, dragon_lightning: 0.22,
-        dragon_laser: 0.34, chain_lightning: 0.30, sky_thunder: 0.38, blood_nova: 0.42,
-        paralyze_ring: 0.35, shield_pulse: 0.36, boss_aoe: 0.46, mob_death: 0.34,
-        heal_ring: 0.45, level_up: 0.85, enhance_burst: 0.65,
-        cryo_shot: 0.16, dazzle_rain: 0.48, sniper_beam: 0.36, fatal_beam: 0.62,
-        mirror_collapse: 0.58, prism_beam: 0.22, cryo_shatter: 0.36,
+        slash_arc: 0.28, halfmoon: 0.38, cyclone_360: 0.46, fire_slash: 0.46, meteor_blast: 0.55,
+        blink_nova: 0.44, kaitian_beam: 0.62, dragon_roar: 0.64, dragon_lightning: 0.28,
+        dragon_laser: 0.38, chain_lightning: 0.34, sky_thunder: 0.44, blood_nova: 0.46,
+        paralyze_ring: 0.38, shield_pulse: 0.40, boss_aoe: 0.50, mob_death: 0.42,
+        heal_ring: 0.48, level_up: 0.90, enhance_burst: 0.68,
+        cryo_shot: 0.30, dazzle_rain: 0.56, sniper_beam: 0.48, fatal_beam: 0.68,
+        mirror_collapse: 0.64, prism_beam: 0.32, cryo_shatter: 0.46,
       };
-      this.effects.push({ type, x, y, age: 0, duration: opts.duration || durations[type] || 0.35, ...opts });
+      this.effects.push({ type, x, y, age: 0, duration: opts.duration || durations[type] || 0.38, ...opts });
+      // 自动伴生高能战斗粒子，让每帧动作都张力拉满！
+      if (type === 'cryo_shot' || type === 'prism_beam') {
+        const ang = Math.atan2((opts.ty || y) - y, (opts.tx || x) - x);
+        this.spawnParticles(x + Math.cos(ang) * 18, y - 24 + Math.sin(ang) * 12, 5, { color: '#e11d48', altColor: '#bae6fd', angle: ang, spread: 0.45, speed: 160, size: 4.0, life: 0.32 });
+        if (opts.tx !== undefined) this.spawnParticles(opts.tx, opts.ty, 6, { color: opts.color || '#38bdf8', altColor: '#ffffff', speed: 130, size: 4.5, life: 0.38 });
+      } else if (type === 'cryo_shatter' || type === 'dazzle_rain' || type === 'mirror_collapse') {
+        this.spawnParticles(x, y, type === 'mirror_collapse' ? 22 : 13, { color: '#38bdf8', altColor: '#e11d48', speed: type === 'mirror_collapse' ? 230 : 165, size: 5.5, life: 0.52 });
+      } else if (type === 'sniper_beam' || type === 'fatal_beam') {
+        this.spawnParticles(x, y - 24, type === 'fatal_beam' ? 18 : 10, { color: '#e11d48', altColor: '#fde047', angle: opts.angle || 0, spread: 0.35, speed: 240, size: 5.5, life: 0.50 });
+      } else if (type === 'slash_arc' || type === 'halfmoon' || type === 'cyclone_360') {
+        this.spawnParticles(x, y - 16, type === 'slash_arc' ? 6 : 11, { color: opts.color || '#5eead4', altColor: '#fde68a', angle: opts.angle, spread: 1.1, speed: 155, size: 4.4, life: 0.38, shape: 'spark' });
+      } else if (type === 'mob_death') {
+        this.spawnParticles(x, y - 12, 10, { color: '#fde68a', altColor: opts.color || '#38bdf8', speed: 115, size: 4.5, life: 0.55, vyBias: -45 });
+      }
     }
 
     spawnFloatText(x, y, text, color, size = 14, bold = false) {

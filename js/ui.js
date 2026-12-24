@@ -533,7 +533,7 @@
       const firstTime = !!(opts && opts.firstTime);
       const slots = e.listSaveSlots();
       this.modalTitleEl.innerHTML = firstTime
-        ? `<span>✦ 选择你的首发职业 · 开启玛法共鸣征程</span>`
+        ? `<span>✦ 选择你的首发职业 · 开启索拉里斯共鸣征程</span>`
         : `<span>👥 角色大厅 · 多角色独立存档槽 (${slots.length}/4)</span>`;
 
       const slotsHtml = slots.length > 0 ? `
@@ -1394,7 +1394,7 @@
     renderMapsModal() {
       const e = this.engine;
       const pityPct = Math.min(100, Math.round((0.15 + (e.player.bossPity || 0) * 0.14) * 100));
-      this.modalTitleEl.innerHTML = `<span>◈ 玛法世界传送阵 · 红名领主（暗金爆率 ${pityPct}%）</span>`;
+      this.modalTitleEl.innerHTML = `<span>◈ 索拉里斯中枢信标传送 · 红名领主（暗金爆率 ${pityPct}%）</span>`;
 
       const cards = D.MAPS.map(m => {
         const locked = !m.safe && m.index > e.unlockedMapIdx;
